@@ -24,8 +24,11 @@ export function AuthProvider({ children }) {
   const memberQuery = useQuery({
     queryKey: ["me", userId],
     enabled: Boolean(userId),
-    queryFn: () =>
-      unwrap(supabase.from("members").select("*, workspace:workspaces(*)").eq("id", userId).single()),
+    queryFn: async () => {
+      // Creates the member row on first sign-in (accounts are shared with v1).
+      await unwrap(supabase.rpc("ensure_member"));
+      return unwrap(supabase.from("members").select("*, workspace:workspaces(*)").eq("id", userId).single());
+    },
   });
 
   const value = {

@@ -13,18 +13,33 @@
 
 begin;
 
+-- When v2 shares a project with v1, v1's own sign-up trigger gives each demo user
+-- a v1 profile. Those rows have no agency (so they see no v1 data) and are removed
+-- here so the demo accounts leave nothing behind in v1's tables.
+create function pg_temp.drop_v1_demo_rows() returns void language plpgsql as $$
+begin
+  if to_regclass('public.white_label_settings') is not null then
+    delete from public.white_label_settings where owner_id::text like '10000000-0000-4000-8000-%';
+  end if;
+  if to_regclass('public.profiles') is not null then
+    delete from public.profiles where id::text like '10000000-0000-4000-8000-%';
+  end if;
+end;
+$$;
+
 -- ── reset previous demo data ─────────────────────────────────────────────────
-delete from public.workspaces where id = '20000000-0000-4000-8000-000000000001';
+delete from v2.workspaces where id = '20000000-0000-4000-8000-000000000001';
+select pg_temp.drop_v1_demo_rows();
 delete from auth.users where id::text like '10000000-0000-4000-8000-%';
 
 -- Seeded history is written explicitly below with realistic actors and times,
 -- so the automatic activity/completed_at triggers are paused for this script.
-alter table public.tasks    disable trigger log_task_activity;
-alter table public.tasks    disable trigger tasks_completed_at;
-alter table public.projects disable trigger log_project_activity;
-alter table public.comments disable trigger log_comment_activity;
+alter table v2.tasks    disable trigger log_task_activity;
+alter table v2.tasks    disable trigger tasks_completed_at;
+alter table v2.projects disable trigger log_project_activity;
+alter table v2.comments disable trigger log_comment_activity;
 
--- ── users (the auth trigger creates their members rows) ──────────────────────
+-- ── users ────────────────────────────────────────────────────────────────────
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
   raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
@@ -48,27 +63,27 @@ select id::text, id, jsonb_build_object('sub', id::text, 'email', email, 'email_
        'email', now(), now(), now()
 from auth.users where id::text like '10000000-0000-4000-8000-%';
 
+select pg_temp.drop_v1_demo_rows();
+
 -- ── workspace + members ──────────────────────────────────────────────────────
-insert into public.workspaces (id, name, join_code, created_by, created_at)
+insert into v2.workspaces (id, name, join_code, created_by, created_at)
 values ('20000000-0000-4000-8000-000000000001', 'Madre Demo Agency', 'DEMO2026',
         '10000000-0000-4000-8000-000000000001', now() - interval '90 days');
 
-update public.members m set
-  workspace_id = '20000000-0000-4000-8000-000000000001',
-  role = v.role,
-  job_title = v.job_title,
-  whatsapp = v.whatsapp
-from (values
+insert into v2.members (id, workspace_id, name, email, role, job_title, whatsapp, created_at)
+select u.id, '20000000-0000-4000-8000-000000000001', u.raw_user_meta_data->>'name', u.email,
+       v.role, v.job_title, v.whatsapp, u.created_at
+from auth.users u
+join (values
   ('10000000-0000-4000-8000-000000000001', 'admin',  'Creative Director',    '2348000000001'),
   ('10000000-0000-4000-8000-000000000002', 'member', 'Account Manager',      '2348000000002'),
   ('10000000-0000-4000-8000-000000000003', 'member', 'Designer',             null),
   ('10000000-0000-4000-8000-000000000004', 'member', 'Copywriter',           null),
   ('10000000-0000-4000-8000-000000000005', 'member', 'Social Media Manager', null)
-) as v(id, role, job_title, whatsapp)
-where m.id = v.id::uuid;
+) as v(id, role, job_title, whatsapp) on u.id = v.id::uuid;
 
 -- ── clients ──────────────────────────────────────────────────────────────────
-insert into public.clients (id, workspace_id, name, contact_name, contact_email, contact_phone, notes, created_at)
+insert into v2.clients (id, workspace_id, name, contact_name, contact_email, contact_phone, notes, created_at)
 select c.id::uuid, '20000000-0000-4000-8000-000000000001', c.name, c.contact, c.email, c.phone, c.notes,
        now() - interval '80 days'
 from (values
@@ -80,7 +95,7 @@ from (values
 
 -- ── projects ─────────────────────────────────────────────────────────────────
 -- (n, client, owner, title, status, priority, start offset, due offset, budget, created days ago, description)
-insert into public.projects (id, workspace_id, client_id, owner_id, created_by, title, description, status, priority,
+insert into v2.projects (id, workspace_id, client_id, owner_id, created_by, title, description, status, priority,
                              start_date, due_date, budget, created_at)
 select ('40000000-0000-4000-8000-00000000000' || p.n)::uuid,
        '20000000-0000-4000-8000-000000000001',
@@ -101,7 +116,7 @@ from (values
 
 -- ── tasks ────────────────────────────────────────────────────────────────────
 -- (project, assignee, title, status, priority, due offset, completed days ago, created days ago)
-insert into public.tasks (workspace_id, project_id, assignee_id, title, status, priority, due_date,
+insert into v2.tasks (workspace_id, project_id, assignee_id, title, status, priority, due_date,
                           position, completed_at, created_by, created_at)
 select '20000000-0000-4000-8000-000000000001',
        ('40000000-0000-4000-8000-00000000000' || t.p)::uuid,
@@ -142,10 +157,10 @@ from (values
   (28, 6, 4, 'Draft investor narrative',               'in_progress', 'high',     4, null, 15),
   (29, 6, 3, 'Slide design',                           'todo',        'medium',   8, null, 10)
 ) as t(ord, p, a, title, status, priority, due_off, done_ago, created_ago)
-join public.projects pr on pr.id = ('40000000-0000-4000-8000-00000000000' || t.p)::uuid;
+join v2.projects pr on pr.id = ('40000000-0000-4000-8000-00000000000' || t.p)::uuid;
 
 -- ── comments ─────────────────────────────────────────────────────────────────
-insert into public.comments (workspace_id, project_id, task_id, author_id, body, created_at)
+insert into v2.comments (workspace_id, project_id, task_id, author_id, body, created_at)
 select '20000000-0000-4000-8000-000000000001', t.project_id, t.id,
        ('10000000-0000-4000-8000-00000000000' || c.author)::uuid, c.body,
        now() - make_interval(hours => c.hours_ago)
@@ -157,9 +172,9 @@ from (values
   ('Gather Q2 metrics from client', 4, 'Can''t finalise the narrative until we have these numbers.', 90),
   ('Design key visual', 2, 'Client loved it. Approved without changes!', 170)
 ) as c(task_title, author, body, hours_ago)
-join public.tasks t on t.title = c.task_title and t.workspace_id = '20000000-0000-4000-8000-000000000001';
+join v2.tasks t on t.title = c.task_title and t.workspace_id = '20000000-0000-4000-8000-000000000001';
 
-insert into public.comments (workspace_id, project_id, author_id, body, created_at)
+insert into v2.comments (workspace_id, project_id, author_id, body, created_at)
 values
   ('20000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000002',
    '10000000-0000-4000-8000-000000000001', 'Launch date is fixed — we cannot slip past the due date on this one.', now() - interval '4 days'),
@@ -167,11 +182,11 @@ values
    '10000000-0000-4000-8000-000000000002', 'Putting this on hold until BrightPath sends the Q2 numbers.', now() - interval '5 days');
 
 -- ── activity history (what the triggers would have written) ──────────────────
-insert into public.activity (workspace_id, project_id, actor_id, kind, summary, created_at)
+insert into v2.activity (workspace_id, project_id, actor_id, kind, summary, created_at)
 select workspace_id, id, owner_id, 'project_created', 'created the project', created_at
-from public.projects where workspace_id = '20000000-0000-4000-8000-000000000001';
+from v2.projects where workspace_id = '20000000-0000-4000-8000-000000000001';
 
-insert into public.activity (workspace_id, project_id, actor_id, kind, summary, meta, created_at)
+insert into v2.activity (workspace_id, project_id, actor_id, kind, summary, meta, created_at)
 values ('20000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000005',
         '10000000-0000-4000-8000-000000000002', 'project_status', 'changed project status to done',
         '{"from":"active","to":"done"}', now() - interval '19 days'),
@@ -180,33 +195,33 @@ values ('20000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-0000000
         '{"from":"active","to":"on_hold"}', now() - interval '5 days');
 
 -- created
-insert into public.activity (workspace_id, project_id, task_id, actor_id, kind, summary, created_at)
+insert into v2.activity (workspace_id, project_id, task_id, actor_id, kind, summary, created_at)
 select workspace_id, project_id, id, created_by, 'task_created', 'created task "' || title || '"', created_at
-from public.tasks where workspace_id = '20000000-0000-4000-8000-000000000001';
+from v2.tasks where workspace_id = '20000000-0000-4000-8000-000000000001';
 
 -- started (everything past "todo" was picked up a day after creation)
-insert into public.activity (workspace_id, project_id, task_id, actor_id, kind, summary, meta, created_at)
+insert into v2.activity (workspace_id, project_id, task_id, actor_id, kind, summary, meta, created_at)
 select workspace_id, project_id, id, assignee_id, 'task_status', 'moved "' || title || '" to in progress',
        '{"from":"todo","to":"in_progress"}', created_at + interval '1 day'
-from public.tasks where workspace_id = '20000000-0000-4000-8000-000000000001' and status <> 'todo';
+from v2.tasks where workspace_id = '20000000-0000-4000-8000-000000000001' and status <> 'todo';
 
 -- latest status change for review / blocked / done
-insert into public.activity (workspace_id, project_id, task_id, actor_id, kind, summary, meta, created_at)
+insert into v2.activity (workspace_id, project_id, task_id, actor_id, kind, summary, meta, created_at)
 select workspace_id, project_id, id, assignee_id, 'task_status',
        'moved "' || title || '" to ' || status,
        jsonb_build_object('from', 'in_progress', 'to', status),
        coalesce(completed_at, now() - interval '2 days')
-from public.tasks
+from v2.tasks
 where workspace_id = '20000000-0000-4000-8000-000000000001' and status in ('review', 'blocked', 'done');
 
-insert into public.activity (workspace_id, project_id, task_id, actor_id, kind, summary, created_at)
+insert into v2.activity (workspace_id, project_id, task_id, actor_id, kind, summary, created_at)
 select workspace_id, project_id, task_id, author_id, 'comment', 'commented', created_at
-from public.comments where workspace_id = '20000000-0000-4000-8000-000000000001';
+from v2.comments where workspace_id = '20000000-0000-4000-8000-000000000001';
 
 -- ── restore triggers ─────────────────────────────────────────────────────────
-alter table public.tasks    enable trigger log_task_activity;
-alter table public.tasks    enable trigger tasks_completed_at;
-alter table public.projects enable trigger log_project_activity;
-alter table public.comments enable trigger log_comment_activity;
+alter table v2.tasks    enable trigger log_task_activity;
+alter table v2.tasks    enable trigger tasks_completed_at;
+alter table v2.projects enable trigger log_project_activity;
+alter table v2.comments enable trigger log_comment_activity;
 
 commit;
