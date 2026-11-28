@@ -72,6 +72,17 @@ re-running it resets the demo.
 Every demo user's password is `MadreDemo2026!`. Sign in as `ada@example.com` (admin), or as
 `tunde@`, `chioma@`, `ifeanyi@` or `zainab@example.com` (members).
 
+## Project reports
+
+Every project has a **Report** button (`/projects/<id>/report`). Choose *Last 7 days* (a weekly standup),
+*Last 30 days* or *Whole project*. The report shows health (on track / at risk / off track, with the reason),
+progress, overdue and blocked work, what's due next, tasks completed per week, a per-person breakdown, every
+task, recent discussion and activity.
+
+It is a self-contained HTML document (`src/lib/report.js`): what you see in the app is exactly what
+**Download** saves (an `.html` file that opens anywhere and can be emailed to clients) and what
+**Print / PDF** prints. Choose "Save as PDF" in the print dialog for a PDF.
+
 ## Alerts (email + WhatsApp)
 
 | Alert | When | To | Channels |

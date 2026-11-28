@@ -8,6 +8,7 @@ import { Settings } from "./pages/Settings.jsx";
 import { Clients, Home, NotFound } from "./pages/placeholders.jsx";
 import { Projects } from "./pages/projects/Projects.jsx";
 import { ProjectDetail } from "./pages/project/ProjectDetail.jsx";
+import { ProjectReport } from "./pages/project/ProjectReport.jsx";
 
 const router = createBrowserRouter([
   {
@@ -16,6 +17,7 @@ const router = createBrowserRouter([
       { index: true, element: <Home /> },
       { path: "projects", element: <Projects /> },
       { path: "projects/:projectId", element: <ProjectDetail /> },
+      { path: "projects/:projectId/report", element: <ProjectReport /> },
       { path: "clients", element: <Clients /> },
       { path: "settings/*", element: <Settings /> },
       { path: "signin", element: <Navigate to="/" replace /> },

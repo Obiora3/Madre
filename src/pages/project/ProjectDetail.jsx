@@ -5,7 +5,7 @@ import { Avatar, Button, Card, EmptyState, ErrorText, Spinner } from "../../comp
 import { ConfirmDialog, DateButton, MemberSelect, PillSelect, ProgressBar, ViewSwitcher } from "../../components/controls.jsx";
 import { Kanban } from "../../components/Kanban.jsx";
 import { CommentThread } from "../../components/Comments.jsx";
-import { ArrowLeftIcon, BoardIcon, ListIcon, MessageIcon, PencilIcon, PlusIcon, TrashIcon } from "../../components/icons.jsx";
+import { ArrowLeftIcon, BoardIcon, FileIcon, ListIcon, MessageIcon, PencilIcon, PlusIcon, TrashIcon } from "../../components/icons.jsx";
 import { toast } from "../../components/toast.jsx";
 import { PRIORITIES, PROJECT_STATUSES, TASK_STATUSES, byId } from "../../lib/constants.js";
 import { dueInfo, dueToneClass, formatMoney } from "../../lib/format.js";
@@ -132,6 +132,12 @@ export function ProjectDetail() {
           </p>
         </div>
         <div className="flex gap-2">
+          <Link
+            to={`/projects/${project.id}/report`}
+            className="inline-flex h-8 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-xs font-medium hover:bg-surface-2"
+          >
+            <FileIcon className="size-4" />Report
+          </Link>
           <Button variant="secondary" size="sm" onClick={() => setEditing(true)}><PencilIcon className="size-4" />Edit</Button>
           <Button variant="secondary" size="sm" onClick={() => setDeleting(true)} aria-label="Delete project" title="Delete project">
             <TrashIcon className="size-4" />
