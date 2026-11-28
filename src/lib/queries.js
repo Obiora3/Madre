@@ -14,6 +14,7 @@ export const keys = {
   comments: (projectId) => ["comments", projectId],
   files: (projectId) => ["files", projectId],
   activity: (projectId) => ["activity", projectId],
+  myTasks: ["my-tasks"],
 };
 
 export const FILES_BUCKET = "project-files";
@@ -36,7 +37,121 @@ export function useMembers() {
 export function useClients() {
   return useQuery({
     queryKey: keys.clients,
-    queryFn: () => unwrap(supabase.from("clients").select("id, name").order("name")),
+    queryFn: () => unwrap(supabase.from("clients").select("*").order("name")),
+  });
+}
+
+/** The signed-in member's open tasks across every project, soonest due first. */
+export function useMyTasks() {
+  const { me } = useAuth();
+  return useQuery({
+    queryKey: keys.myTasks,
+    queryFn: () =>
+      unwrap(
+        supabase.from("tasks").select("*").eq("assignee_id", me.id).neq("status", "done")
+          .order("due_date", { ascending: true, nullsFirst: false }).order("created_at"),
+      ),
+  });
+}
+
+/** Latest activity across the whole workspace (Home feed). */
+export function useWorkspaceActivity(limit = 25) {
+  return useQuery({
+    queryKey: ["activity", "workspace", limit],
+    refetchInterval: 60_000,
+    queryFn: () => unwrap(supabase.from("activity").select("*").order("created_at", { ascending: false }).limit(limit)),
+  });
+}
+
+/** Update a task from outside its project page (e.g. ticking it off on Home). */
+export function useUpdateTask() {
+  const queryClient = useQueryClient();
+  const { me } = useAuth();
+  return useMutation({
+    mutationFn: ({ id, ...fields }) => unwrap(supabase.from("tasks").update(fields).eq("id", id).select().single()),
+    onMutate: async ({ id, ...fields }) => {
+      await queryClient.cancelQueries({ queryKey: keys.myTasks });
+      const before = queryClient.getQueryData(keys.myTasks)?.find((t) => t.id === id);
+      return { before, rollback: optimisticPatch(queryClient, keys.myTasks, id, fields) };
+    },
+    onSuccess: (row, _vars, ctx) => alertsForTaskSave(ctx?.before, row, me.id),
+    onError: (_err, _vars, ctx) => ctx?.rollback?.(),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: keys.myTasks });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      queryClient.invalidateQueries({ queryKey: keys.projects });
+      queryClient.invalidateQueries({ queryKey: ["activity"] });
+    },
+  });
+}
+
+// ── clients ──────────────────────────────────────────────────────────────────
+
+export function useSaveClient() {
+  const queryClient = useQueryClient();
+  const { workspace } = useAuth();
+  return useMutation({
+    mutationFn: ({ id, ...fields }) =>
+      id
+        ? unwrap(supabase.from("clients").update(fields).eq("id", id).select().single())
+        : unwrap(supabase.from("clients").insert({ ...fields, workspace_id: workspace.id }).select().single()),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.clients }),
+  });
+}
+
+export function useDeleteClient() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => unwrap(supabase.from("clients").delete().eq("id", id)),
+    onSuccess: (_data, id) => queryClient.setQueryData(keys.clients, (rows) => rows?.filter((c) => c.id !== id)),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: keys.clients });
+      queryClient.invalidateQueries({ queryKey: keys.projects }); // their projects lose the client
+    },
+  });
+}
+
+// ── profile, team and workspace ──────────────────────────────────────────────
+
+/** Edit your own member row (name, job title, WhatsApp, alert choices). */
+export function useUpdateProfile() {
+  const queryClient = useQueryClient();
+  const { me, refreshMe } = useAuth();
+  return useMutation({
+    mutationFn: (fields) => unwrap(supabase.from("members").update(fields).eq("id", me.id).select().single()),
+    onSettled: () => {
+      refreshMe();
+      queryClient.invalidateQueries({ queryKey: keys.members });
+    },
+  });
+}
+
+export function useUpdateWorkspace() {
+  const { workspace, refreshMe } = useAuth();
+  return useMutation({
+    mutationFn: (fields) => unwrap(supabase.from("workspaces").update(fields).eq("id", workspace.id).select().single()),
+    onSettled: () => refreshMe(),
+  });
+}
+
+/** Admin actions on teammates go through database functions that enforce the rules. */
+export function useSetMemberRole() {
+  const queryClient = useQueryClient();
+  const { refreshMe } = useAuth();
+  return useMutation({
+    mutationFn: ({ memberId, role }) => unwrap(supabase.rpc("set_member_role", { p_member: memberId, p_role: role })),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: keys.members });
+      refreshMe(); // in case you changed your own role
+    },
+  });
+}
+
+export function useRemoveMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (memberId) => unwrap(supabase.rpc("remove_member", { p_member: memberId })),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.members }),
   });
 }
 
@@ -143,6 +258,7 @@ export function useSaveTask(projectId) {
       queryClient.invalidateQueries({ queryKey: key });
       queryClient.invalidateQueries({ queryKey: keys.projects }); // progress counts
       queryClient.invalidateQueries({ queryKey: keys.activity(projectId) });
+      queryClient.invalidateQueries({ queryKey: keys.myTasks });
     },
   });
 }
@@ -156,6 +272,7 @@ export function useDeleteTask(projectId) {
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: key });
       queryClient.invalidateQueries({ queryKey: keys.projects });
+      queryClient.invalidateQueries({ queryKey: keys.myTasks });
     },
   });
 }

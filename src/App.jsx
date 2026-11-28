@@ -4,8 +4,11 @@ import { AppLayout } from "./layouts/AppLayout.jsx";
 import { ErrorText, FullPageSpinner } from "./components/ui.jsx";
 import { ResetPassword, SignIn } from "./pages/SignIn.jsx";
 import { Onboarding } from "./pages/Onboarding.jsx";
-import { Settings } from "./pages/Settings.jsx";
-import { Clients, Home, NotFound } from "./pages/placeholders.jsx";
+import { Settings } from "./pages/settings/Settings.jsx";
+import { NotFound } from "./pages/NotFound.jsx";
+import { Home } from "./pages/Home.jsx";
+import { Clients } from "./pages/clients/Clients.jsx";
+import { ClientDetail } from "./pages/clients/ClientDetail.jsx";
 import { Projects } from "./pages/projects/Projects.jsx";
 import { ProjectDetail } from "./pages/project/ProjectDetail.jsx";
 import { ProjectReport } from "./pages/project/ProjectReport.jsx";
@@ -19,6 +22,7 @@ const router = createBrowserRouter([
       { path: "projects/:projectId", element: <ProjectDetail /> },
       { path: "projects/:projectId/report", element: <ProjectReport /> },
       { path: "clients", element: <Clients /> },
+      { path: "clients/:clientId", element: <ClientDetail /> },
       { path: "settings/*", element: <Settings /> },
       { path: "signin", element: <Navigate to="/" replace /> },
       { path: "*", element: <NotFound /> },

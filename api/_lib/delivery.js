@@ -1,6 +1,8 @@
 // Email (Resend) and WhatsApp (Meta Cloud API) delivery.
 // Files in api/_lib are shared code, not endpoints (Vercel skips "_" paths).
 
+import { normalisePhone as normalise } from "../../src/lib/phone.js";
+
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 
 export const isDryRun = () => process.env.ALERTS_DRY_RUN === "true";
@@ -17,10 +19,7 @@ export function isDeliverableEmail(email) {
 
 /** Digits-only international number; local "080…" numbers get the default country code. */
 export function normalisePhone(raw) {
-  let digits = String(raw || "").replace(/\D/g, "");
-  const country = process.env.ALERTS_DEFAULT_COUNTRY_CODE || "234";
-  if (digits.startsWith("0") && digits.length === 11) digits = country + digits.slice(1);
-  return digits.length >= 10 && digits.length <= 15 ? digits : null;
+  return normalise(raw, process.env.ALERTS_DEFAULT_COUNTRY_CODE || "234");
 }
 
 export async function sendEmail({ to, subject, html, text, idempotencyKey }) {

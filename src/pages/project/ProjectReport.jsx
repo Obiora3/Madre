@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
+import { useAuth } from "../../auth/AuthProvider.jsx";
 import { Button, EmptyState, ErrorText, Select, Spinner } from "../../components/ui.jsx";
 import { ArrowLeftIcon, DownloadIcon, FileIcon } from "../../components/icons.jsx";
 import { useActivity, useClients, useComments, useLookup, useMembers, useProject, useTasks } from "../../lib/queries.js";
@@ -9,6 +10,7 @@ import { REPORT_PERIODS, buildReport, downloadReport, renderReportHtml } from ".
 // here is exactly what downloads and prints.
 export function ProjectReport() {
   const { projectId } = useParams();
+  const { workspace } = useAuth();
   const [params, setParams] = useSearchParams();
   const periodId = REPORT_PERIODS.some((p) => p.id === params.get("period")) ? params.get("period") : "7";
   const frameRef = useRef(null);
@@ -37,8 +39,8 @@ export function ProjectReport() {
       members: membersQuery.data,
       periodId,
     });
-    return { report, html: renderReportHtml(report) };
-  }, [loading, error, project, clients, tasksQuery.data, activityQuery.data, commentsQuery.data, membersQuery.data, periodId]);
+    return { report, html: renderReportHtml(report, { brand: workspace.name }) };
+  }, [loading, error, project, clients, tasksQuery.data, activityQuery.data, commentsQuery.data, membersQuery.data, periodId, workspace.name]);
 
   // Grow the iframe to its content so the page scrolls, not the frame.
   function fit() {

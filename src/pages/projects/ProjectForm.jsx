@@ -12,7 +12,7 @@ const empty = (meId) => ({
 });
 
 /** Create a project (no `project`) or edit one. Calls onSaved(row) after saving. */
-export function ProjectForm({ open, onClose, project, onSaved }) {
+export function ProjectForm({ open, onClose, project, onSaved, defaults }) {
   const { me } = useAuth();
   const members = useMembers();
   const clients = useClients();
@@ -26,8 +26,9 @@ export function ProjectForm({ open, onClose, project, onSaved }) {
     setForm(
       project
         ? Object.fromEntries(Object.keys(empty()).map((k) => [k, project[k] ?? ""]))
-        : empty(me?.id),
+        : { ...empty(me?.id), ...defaults },
     );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- defaults only matter when the form opens
   }, [open, project, me?.id]);
 
   const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
