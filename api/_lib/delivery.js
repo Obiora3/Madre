@@ -51,9 +51,13 @@ const clip = (value, max = 1024) => {
 };
 
 /**
- * Sends one task alert using the approved generic template, whose body is:
- *   {{1}} — {{2}} | Project: {{3}} | Due: {{4}}
- * i.e. params = [label, task title, project, due]. Business-initiated WhatsApp
+ * Sends one task alert using the approved template. params = [label, task title, project, due],
+ * matching a Utility template whose body is (Meta rejects bodies that start or end with a {{n}}):
+ *   Madre update: {{1}}
+ *   Task: {{2}}
+ *   Project: {{3}}
+ *   Due: {{4}}
+ *   Open Madre to see the details. Business-initiated WhatsApp
  * messages must use an approved template; plain text only reaches numbers with
  * an open 24h conversation, so it is opt-in via WHATSAPP_ALLOW_TEXT.
  */
