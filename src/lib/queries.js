@@ -20,6 +20,13 @@ export const keys = {
 export const FILES_BUCKET = "project-files";
 export const MAX_FILE_MB = 50; // Supabase's default per-file limit
 
+// Every view that shows tasks (project lists, Tasks board, Home, week chart, progress, activity).
+export function invalidateTaskViews(queryClient) {
+  for (const key of [["tasks"], keys.myTasks, ["my-day"], ["completed"], keys.projects, ["activity"]]) {
+    queryClient.invalidateQueries({ queryKey: key });
+  }
+}
+
 // ── reads ────────────────────────────────────────────────────────────────────
 
 export function useMembers() {
@@ -76,12 +83,7 @@ export function useUpdateTask() {
     },
     onSuccess: (row, _vars, ctx) => alertsForTaskSave(ctx?.before, row, me.id),
     onError: (_err, _vars, ctx) => ctx?.rollback?.(),
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: keys.myTasks });
-      queryClient.invalidateQueries({ queryKey: ["tasks"] });
-      queryClient.invalidateQueries({ queryKey: keys.projects });
-      queryClient.invalidateQueries({ queryKey: ["activity"] });
-    },
+    onSettled: () => invalidateTaskViews(queryClient),
   });
 }
 
@@ -254,12 +256,7 @@ export function useSaveTask(projectId) {
       alertsForTaskSave(ctx?.before, row, me.id); // email/WhatsApp to the assignee or project owner
     },
     onError: (_err, _vars, ctx) => ctx?.rollback?.(),
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: key });
-      queryClient.invalidateQueries({ queryKey: keys.projects }); // progress counts
-      queryClient.invalidateQueries({ queryKey: keys.activity(projectId) });
-      queryClient.invalidateQueries({ queryKey: keys.myTasks });
-    },
+    onSettled: () => invalidateTaskViews(queryClient),
   });
 }
 
@@ -269,11 +266,7 @@ export function useDeleteTask(projectId) {
   return useMutation({
     mutationFn: (id) => unwrap(supabase.from("tasks").delete().eq("id", id)),
     onSuccess: (_data, id) => queryClient.setQueryData(key, (rows) => rows?.filter((t) => t.id !== id)),
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: key });
-      queryClient.invalidateQueries({ queryKey: keys.projects });
-      queryClient.invalidateQueries({ queryKey: keys.myTasks });
-    },
+    onSettled: () => invalidateTaskViews(queryClient),
   });
 }
 
@@ -425,5 +418,119 @@ export function useImagePreviews(projectId, files) {
       const data = await unwrap(storage().createSignedUrls(images.map((f) => f.path), 3600));
       return Object.fromEntries(data.filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
     },
+  });
+}
+
+// ── V3: workspace-wide tasks, my day, meetings ───────────────────────────────
+
+export const startOfTodayISO = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
+
+/** Every task in the workspace with its comment count (Tasks board, search). */
+export function useAllTasks() {
+  return useQuery({
+    queryKey: ["tasks", "all"],
+    refetchInterval: 30_000, // teammates' moves appear without a refresh (Realtime arrives in phase 4)
+    queryFn: () =>
+      unwrap(supabase.from("tasks").select("*, comments(count)").order("position").order("created_at")),
+  });
+}
+
+/** My tasks due today or late, plus the ones I finished today (Home's My tasks and rings). */
+export function useMyDay() {
+  const { me } = useAuth();
+  const since = startOfTodayISO();
+  return useQuery({
+    queryKey: ["my-day", since],
+    queryFn: () =>
+      unwrap(
+        supabase.from("tasks").select("*").eq("assignee_id", me.id)
+          .or(`status.neq.done,completed_at.gte.${since}`)
+          .order("due_date", { ascending: true, nullsFirst: false }),
+      ),
+  });
+}
+
+/** Completion times of tasks finished since a moment (This week chart). */
+export function useCompletedSince(sinceISO) {
+  return useQuery({
+    queryKey: ["completed", sinceISO],
+    queryFn: () => unwrap(supabase.from("tasks").select("id, completed_at").gte("completed_at", sinceISO)),
+  });
+}
+
+const missingTable = (error) => /does not exist|schema cache/i.test(error?.message ?? "");
+
+/**
+ * Meetings between two moments that I'm invited to or created. Returns [] (not an error)
+ * until the V3 phase-2 migration adds the events table.
+ */
+export function useMyEvents(fromISO, toISO) {
+  const { me } = useAuth();
+  return useQuery({
+    queryKey: ["events", fromISO, toISO],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("events").select("*")
+        .gte("starts_at", fromISO).lt("starts_at", toISO).order("starts_at");
+      if (error) { if (missingTable(error)) return []; throw error; }
+      return data.filter((e) => e.created_by === me.id || e.attendee_ids?.includes(me.id));
+    },
+  });
+}
+
+export function useSaveEvent() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...fields }) =>
+      id
+        ? unwrap(supabase.from("events").update(fields).eq("id", id).select().single())
+        : unwrap(supabase.from("events").insert(fields).select().single()),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["events"] }),
+  });
+}
+
+export function useDeleteEvent() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => unwrap(supabase.from("events").delete().eq("id", id)),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["events"] }),
+  });
+}
+
+/** Create or edit a task in any project (`project_id` among the fields). Optimistic on the Tasks board. */
+export function useSaveAnyTask() {
+  const queryClient = useQueryClient();
+  const { me, workspace } = useAuth();
+  const key = ["tasks", "all"];
+  return useMutation({
+    mutationFn: ({ id, ...fields }) =>
+      id
+        ? unwrap(supabase.from("tasks").update(fields).eq("id", id).select().single())
+        : unwrap(supabase.from("tasks").insert({ ...fields, workspace_id: workspace.id, created_by: me.id }).select().single()),
+    onMutate: async ({ id, ...fields }) => {
+      if (!id) return {};
+      // Patch the board and Home's "my day" lists at once; restore them all if the save fails.
+      const filters = [{ queryKey: key }, { queryKey: ["my-day"] }];
+      await Promise.all(filters.map((f) => queryClient.cancelQueries(f)));
+      const snapshots = filters.flatMap((f) => queryClient.getQueriesData(f));
+      const before = queryClient.getQueryData(key)?.find((t) => t.id === id)
+        ?? snapshots.flatMap(([, rows]) => rows ?? []).find((t) => t.id === id);
+      const patch = { ...fields };
+      if (fields.status === "done" && before?.status !== "done") patch.completed_at = new Date().toISOString();
+      if (fields.status && fields.status !== "done") patch.completed_at = null;
+      filters.forEach((f) => queryClient.setQueriesData(f, (rows) => rows?.map((r) => (r.id === id ? { ...r, ...patch } : r))));
+      return { before, rollback: () => snapshots.forEach(([k, rows]) => queryClient.setQueryData(k, rows)) };
+    },
+    onSuccess: (row, _vars, ctx) => alertsForTaskSave(ctx?.before, row, me.id),
+    onError: (_err, _vars, ctx) => ctx?.rollback?.(),
+    onSettled: () => invalidateTaskViews(queryClient),
+  });
+}
+
+export function useDeleteAnyTask() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => unwrap(supabase.from("tasks").delete().eq("id", id)),
+    onSuccess: (_data, id) => queryClient.setQueryData(["tasks", "all"], (rows) => rows?.filter((t) => t.id !== id)),
+    onSettled: () => invalidateTaskViews(queryClient),
   });
 }

@@ -59,3 +59,6 @@ export const KeyIcon = (p) => <Icon {...p}><circle cx="8" cy="15" r="4" /><path 
 export const BuildingIcon = (p) => <Icon {...p}><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10 21v-3h4v3" /></Icon>;
 export const PlayIcon = ({ className = "ic" }) => <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true"><path d="M7 4.5v15l12-7.5z" /></svg>;
 export const XCircleIcon = (p) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></Icon>;
+export const FlagIcon = (p) => <Icon {...p}><path d="M5 21V4M5 4h11l-2 4 2 4H5" /></Icon>;
+export const VideoIcon = (p) => <Icon {...p}><rect x="2.5" y="6" width="13" height="12" rx="2.5" /><path d="m15.5 10.5 6-3.5v10l-6-3.5" /></Icon>;
+export const ArrowUpRightIcon = (p) => <Icon {...p}><path d="M7 17 17 7M8 7h9v9" /></Icon>;

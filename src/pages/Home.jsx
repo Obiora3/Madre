@@ -1,204 +1,288 @@
-import { useMemo } from "react";
+// Home, built to the Pane sample's Today view: greeting, stats, rings, Up next, Focus,
+// My tasks and This week — all from live data.
+import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
-import { Avatar, Card, ErrorText, PageHeader, Spinner } from "../components/ui.jsx";
-import { ProgressBar } from "../components/controls.jsx";
-import { CheckIcon } from "../components/icons.jsx";
+import { Avatar, Button, ErrorText, Spinner } from "../components/ui.jsx";
+import { ArrowUpRightIcon, CheckIcon, PlayIcon, PlusIcon, VideoIcon } from "../components/icons.jsx";
 import { toast } from "../components/toast.jsx";
-import { PRIORITIES, byId } from "../lib/constants.js";
-import { daysFromToday, dueInfo, dueToneClass, timeAgo } from "../lib/format.js";
-import { useLookup, useMembers, useMyTasks, useProjects, useUpdateTask, useWorkspaceActivity } from "../lib/queries.js";
+import { TaskEditor } from "../components/TaskEditor.jsx";
+import { EventDialog } from "../components/EventDialog.jsx";
+import { PriorityBadge, ProjectTag, dueLabel } from "../components/pane.jsx";
+import { useAppearance } from "../lib/appearance.js";
+import { endFocus, focusedTodaySeconds, mmss, remainingSeconds, startFocus, togglePause, useFocus, useTick } from "../lib/focus.js";
+import { formatDate, toISODate } from "../lib/format.js";
+import { startOfTodayISO, useCompletedSince, useLookup, useMembers, useMyDay, useMyEvents, useProjects, useSaveAnyTask } from "../lib/queries.js";
 
-const GROUPS = [
-  { id: "overdue", label: "Overdue", test: (d) => d !== null && d < 0, tone: "text-danger" },
-  { id: "today", label: "Today", test: (d) => d === 0, tone: "text-amber-600 dark:text-amber-400" },
-  { id: "week", label: "Next 7 days", test: (d) => d !== null && d > 0 && d <= 7 },
-  { id: "later", label: "Later", test: (d) => d !== null && d > 7 },
-  { id: "none", label: "No due date", test: (d) => d === null },
-];
+const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const PRIO_RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
+const fmtTime = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const endOf = (e) => new Date(Date.parse(e.starts_at) + e.duration_min * 60_000);
+const startOfWeek = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; };
 
 export function Home() {
   const { me } = useAuth();
-  const tasksQuery = useMyTasks();
-  const projectsQuery = useProjects();
-  const membersQuery = useMembers();
-  const members = useLookup(membersQuery);
-  const projectsById = useLookup(projectsQuery);
-  const activityQuery = useWorkspaceActivity(12);
-  const updateTask = useUpdateTask();
+  const myDay = useMyDay();
+  const projects = useLookup(useProjects());
+  const members = useLookup(useMembers());
+  const focus = useFocus();
+  useTick(focus.status === "running");
+  const save = useSaveAnyTask();
+  const [editing, setEditing] = useState(null); // task, or "new"
+  const [eventDialog, setEventDialog] = useState(null); // event, or "new"
 
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-  const todayLabel = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  const now = new Date();
+  const todayStart = startOfTodayISO();
+  const tomorrow = new Date(); tomorrow.setHours(24, 0, 0, 0);
+  const events = useMyEvents(todayStart, tomorrow.toISOString());
+  const monday = startOfWeek();
+  const lastMonday = new Date(monday); lastMonday.setDate(lastMonday.getDate() - 7);
+  const completed = useCompletedSince(lastMonday.toISOString());
 
-  // Ticked-off tasks disappear straight away (the save updates the cache first).
-  const tasks = useMemo(() => (tasksQuery.data ?? []).filter((t) => t.status !== "done"), [tasksQuery.data]);
-  const grouped = useMemo(
-    () => GROUPS.map((g) => ({ ...g, tasks: tasks.filter((t) => g.test(daysFromToday(t.due_date))) })),
-    [tasks],
-  );
-  const count = (id) => grouped.find((g) => g.id === id).tasks.length;
+  const todayKey = toISODate(now);
+  const mine = useMemo(() => (myDay.data ?? [])
+    .filter((t) => (t.status === "done" ? true : t.due_date && t.due_date <= todayKey))
+    .sort((a, b) => (a.status === "done") - (b.status === "done") || (PRIO_RANK[a.priority] ?? 2) - (PRIO_RANK[b.priority] ?? 2)),
+  [myDay.data, todayKey]);
+  const doneToday = mine.filter((t) => t.status === "done").length;
+  const overdue = (myDay.data ?? []).filter((t) => t.status !== "done" && t.due_date && t.due_date < todayKey).length;
 
-  const myProjects = (projectsQuery.data ?? [])
-    .filter((p) => p.owner_id === me.id && ["active", "planning"].includes(p.status))
-    .map((p) => ({ ...p, total: p.tasks.length, done: p.tasks.filter((t) => t.status === "done").length }));
+  const meetings = events.data ?? [];
+  const meetingsDone = meetings.filter((e) => endOf(e) < now).length;
+  const upcoming = meetings.filter((e) => endOf(e) > now);
+  const next = upcoming[0];
+  const rest = upcoming.slice(1, 4);
+  const focusMin = focusedTodaySeconds(focus) / 60;
 
-  function complete(task) {
-    updateTask.mutate(
-      { id: task.id, status: "done" },
-      { onSuccess: () => toast(`Done: ${task.title}`) },
-    );
+  const h = now.getHours();
+  const greeting = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  const dateStr = now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  const tasksLeft = mine.length - doneToday;
+  const meetingsLeft = meetings.length - meetingsDone;
+
+  function toggle(task) {
+    const done = task.status !== "done";
+    const before = task.status;
+    save.mutate({ id: task.id, status: done ? "done" : (before === "done" ? "todo" : before) }, {
+      onSuccess: () => done && toast(`Done: ${task.title}`, "info", { undo: () => save.mutate({ id: task.id, status: before }) }),
+    });
+  }
+
+  function join(e) {
+    if (e?.link) window.open(e.link, "_blank", "noopener");
+    else setEventDialog(e);
   }
 
   return (
     <>
-      <PageHeader title={`${greeting}, ${me.name.split(" ")[0]}`} subtitle={todayLabel} />
-
-      {/* ── headline numbers ── */}
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Your open tasks" value={tasks.length} loading={tasksQuery.isPending} />
-        <Stat label="Overdue" value={count("overdue")} loading={tasksQuery.isPending} alert />
-        <Stat label="Due today" value={count("today")} loading={tasksQuery.isPending} />
-        <Stat label="Due in the next 7 days" value={count("week")} loading={tasksQuery.isPending} />
+      <div className="page-head">
+        <div>
+          <h1>{greeting}, {me.name.split(" ")[0]}</h1>
+          <div className="sub">{dateStr} · {meetingsLeft} meeting{meetingsLeft === 1 ? "" : "s"} and {tasksLeft} task{tasksLeft === 1 ? "" : "s"} left today</div>
+        </div>
+        <div className="head-actions">
+          <Button variant="secondary" onClick={() => setEditing("new")}><PlusIcon className="ic sm" />New task</Button>
+          {next && <Button onClick={() => join(next)}><VideoIcon className="ic sm" />Next: {fmtTime(new Date(next.starts_at))}</Button>}
+        </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        {/* ── my tasks ── */}
-        <section>
-          <h2 className="mb-3 text-base font-semibold">Your tasks</h2>
-          {tasksQuery.isPending ? (
-            <div className="flex justify-center py-10 text-muted"><Spinner /></div>
-          ) : tasksQuery.error ? (
-            <ErrorText error={tasksQuery.error} />
-          ) : tasks.length === 0 ? (
-            <Card className="px-6 py-10 text-center">
-              <p className="font-semibold">You're all caught up</p>
-              <p className="mt-1 text-muted">Nothing is assigned to you right now.</p>
-            </Card>
-          ) : (
-            <div className="space-y-4">
-              {grouped.filter((g) => g.tasks.length).map((g) => (
-                <div key={g.id}>
-                  <h3 className={`mb-1.5 text-xs font-semibold uppercase tracking-wide ${g.tone ?? "text-muted"}`}>
-                    {g.label} <span className="font-normal text-faint">{g.tasks.length}</span>
-                  </h3>
-                  <Card>
-                    <ul className="divide-y divide-line">
-                      {g.tasks.map((t) => (
-                        <TaskRow key={t.id} task={t} project={projectsById.get(t.project_id)} onComplete={() => complete(t)} />
-                      ))}
-                    </ul>
-                  </Card>
+      <div className="stats">
+        <div className="stat"><div className="k">Done today</div><div className="v">{doneToday}<small>/{mine.length}</small></div></div>
+        <div className="stat"><div className="k">Focus today</div><div className="v">{(focusMin / 60).toFixed(1)}h</div></div>
+        <div className="stat"><div className="k">Overdue</div><div className="v">{overdue}</div></div>
+      </div>
+
+      <div className="grid-2">
+        <section className="card glass">
+          <div className="card-h"><div><h3>Today</h3><div className="sub">Close your rings</div></div></div>
+          <div className="rings-wrap">
+            <Rings rings={[
+              { v: mine.length ? doneToday / mine.length : 0, color: "#f43f5e" },
+              { v: focusMin / 120, color: "#22c55e" },
+              { v: meetings.length ? meetingsDone / meetings.length : 0, color: "#22d3ee" },
+            ]} />
+            <div className="ring-legend">
+              <div className="it" style={{ borderColor: "#f43f5e" }}><div className="k">Tasks</div><div className="v">{doneToday}<small>/{mine.length}</small></div></div>
+              <div className="it" style={{ borderColor: "#22c55e" }}><div className="k">Focus</div><div className="v">{(focusMin / 60).toFixed(1)}h<small>/2h</small></div></div>
+              <div className="it" style={{ borderColor: "#22d3ee" }}><div className="k">Meetings</div><div className="v">{meetingsDone}<small>/{meetings.length}</small></div></div>
+            </div>
+          </div>
+        </section>
+
+        <section className="card glass">
+          <div className="card-h"><div><h3>Up next</h3></div><Link className="link" to="/calendar">Calendar</Link></div>
+          {next ? (
+            <div className="next-hero">
+              <div className="in">{inLabel(new Date(next.starts_at), now)}</div>
+              <button className="t block text-left hover:underline" onClick={() => setEventDialog(next)}>{next.title}</button>
+              <div className="when">{fmtTime(new Date(next.starts_at))} – {fmtTime(endOf(next))} · {next.kind}</div>
+              <div className="foot">
+                <div className="avatars">
+                  {next.attendee_ids.slice(0, 5).map((id) => <Avatar key={id} name={members.get(id)?.name ?? "?"} src={members.get(id)?.avatar_url} size={24} />)}
                 </div>
-              ))}
+                <Button size="sm" onClick={() => join(next)}><VideoIcon className="ic sm" />Join</Button>
+              </div>
+            </div>
+          ) : (
+            <div className="empty">Nothing else on the calendar today</div>
+          )}
+          {rest.map((e, i) => (
+            <button key={e.id} className="ev w-full text-left" style={{ borderColor: ["#f43f5e", "#8b5cf6", "#6366f1"][i % 3] }} onClick={() => setEventDialog(e)}>
+              <span>{e.title}</span><span className="tm">{fmtTime(new Date(e.starts_at))}</span>
+            </button>
+          ))}
+          <button className="link mt-2" onClick={() => setEventDialog("new")}>+ Add meeting</button>
+        </section>
+
+        <FocusCard focus={focus} />
+
+        <section className="card glass">
+          <div className="card-h"><div><h3>My tasks</h3><div className="sub">Due today and late</div></div><Link className="link" to="/tasks?mine=1">All tasks</Link></div>
+          {myDay.isPending ? (
+            <div className="flex justify-center py-8 text-muted"><Spinner /></div>
+          ) : myDay.error ? (
+            <ErrorText error={myDay.error} />
+          ) : !mine.length ? (
+            <div className="empty">All clear for today</div>
+          ) : (
+            <div>
+              {mine.map((t) => {
+                const done = t.status === "done";
+                return (
+                  <div key={t.id} className={`task-row ${done ? "done" : ""}`}>
+                    <button className={`chk ${done ? "on" : ""}`} onClick={() => toggle(t)} aria-label={done ? `Mark ${t.title} not done` : `Mark ${t.title} done`}>
+                      {done && <CheckIcon className="ic xs" />}
+                    </button>
+                    <div className="grow">
+                      <button className="tt block max-w-full truncate text-left" onClick={() => setEditing(t)}>{t.title}</button>
+                      <div className="meta">
+                        <ProjectTag project={projects.get(t.project_id)} />
+                        <span>{done ? formatDate(toISODate(new Date(t.completed_at))) : dueLabel(t.due_date)}</span>
+                      </div>
+                    </div>
+                    <PriorityBadge priority={t.priority} status={t.status} />
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>
 
-        <aside className="space-y-6">
-          {/* ── projects I own ── */}
-          <section>
-            <h2 className="mb-3 text-base font-semibold">Projects you lead</h2>
-            {projectsQuery.isPending ? (
-              <div className="flex justify-center py-6 text-muted"><Spinner /></div>
-            ) : myProjects.length === 0 ? (
-              <p className="text-sm text-muted">You don't own any running projects.</p>
-            ) : (
-              <Card>
-                <ul className="divide-y divide-line">
-                  {myProjects.map((p) => {
-                    const due = dueInfo(p.due_date);
-                    return (
-                      <li key={p.id}>
-                        <Link to={`/projects/${p.id}`} className="block px-4 py-3 hover:bg-surface-2/60">
-                          <span className="flex items-baseline justify-between gap-2">
-                            <span className="truncate font-medium">{p.title}</span>
-                            {due && <span className={`shrink-0 text-xs ${dueToneClass[due.tone]}`}>{due.text}</span>}
-                          </span>
-                          <span className="mt-1.5 block"><ProgressBar done={p.done} total={p.total} /></span>
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </Card>
-            )}
-          </section>
-
-          {/* ── team activity ── */}
-          <section>
-            <h2 className="mb-3 text-base font-semibold">Recent activity</h2>
-            {activityQuery.isPending ? (
-              <div className="flex justify-center py-6 text-muted"><Spinner /></div>
-            ) : !activityQuery.data?.length ? (
-              <p className="text-sm text-muted">No activity yet.</p>
-            ) : (
-              <ul className="space-y-3">
-                {activityQuery.data.map((a) => {
-                  const actor = members.get(a.actor_id);
-                  const project = projectsById.get(a.project_id);
-                  return (
-                    <li key={a.id} className="flex gap-2.5 text-sm">
-                      <Avatar name={actor?.name ?? "Someone"} src={actor?.avatar_url} size={24} />
-                      <div className="min-w-0">
-                        <p className="leading-snug">
-                          <span className="font-medium">{actor?.name ?? "Someone"}</span>{" "}
-                          <span className="text-muted">{a.kind === "comment" ? "commented" : a.summary}</span>
-                        </p>
-                        <p className="truncate text-xs text-faint">
-                          {project && <Link to={`/projects/${project.id}${a.task_id ? `?task=${a.task_id}` : ""}`} className="hover:text-accent">{project.title}</Link>}
-                          {project && " · "}{timeAgo(a.created_at)}
-                        </p>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-        </aside>
+        <ThisWeek completed={completed.data ?? []} monday={monday} lastMonday={lastMonday} />
       </div>
+
+      <TaskEditor
+        open={Boolean(editing)}
+        task={editing === "new" ? null : editing}
+        defaults={{ assignee_id: me.id, due_date: todayKey }}
+        onClose={() => setEditing(null)}
+      />
+      <EventDialog open={Boolean(eventDialog)} event={eventDialog === "new" ? null : eventDialog} onClose={() => setEventDialog(null)} />
     </>
   );
 }
 
-function Stat({ label, value, loading, alert }) {
+function inLabel(start, now) {
+  const m = Math.round((start - now) / 60_000);
+  if (m <= 0) return "Now";
+  if (m < 60) return `in ${m} min`;
+  return `in ${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+function Rings({ rings, size = 150 }) {
+  const c = size / 2;
+  const sw = 13;
   return (
-    <Card className="p-4">
-      <p className="text-xs font-medium text-muted">{label}</p>
-      <p className={`mt-1 text-2xl font-semibold tabular-nums ${alert && value > 0 ? "text-danger" : ""}`}>
-        {loading ? <span className="text-faint">–</span> : value}
-      </p>
-    </Card>
+    <svg className="ring-svg" width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ transform: "rotate(-90deg)" }} aria-hidden="true">
+      {rings.map((rg, i) => {
+        const r = c - sw / 2 - i * (sw + 3);
+        const L = 2 * Math.PI * r;
+        const p = Math.min(1, Math.max(0, rg.v));
+        return (
+          <g key={i}>
+            <circle cx={c} cy={c} r={r} fill="none" stroke={rg.color} strokeOpacity=".18" strokeWidth={sw} />
+            <circle cx={c} cy={c} r={r} fill="none" stroke={rg.color} strokeWidth={sw} strokeLinecap="round" strokeDasharray={L} strokeDashoffset={L * (1 - p)} style={{ filter: `drop-shadow(0 0 6px ${rg.color}66)` }} />
+          </g>
+        );
+      })}
+    </svg>
   );
 }
 
-function TaskRow({ task: t, project, onComplete }) {
-  const due = dueInfo(t.due_date);
-  const priority = byId(PRIORITIES, t.priority);
+function FocusCard({ focus }) {
+  const { session } = useAppearance();
+  const idle = focus.status === "idle";
+  const total = idle ? session * 60 : focus.total;
+  const rem = idle ? total : remainingSeconds(focus);
+  const R = 42;
+  const L = 2 * Math.PI * R;
+  const label = idle ? "Ready" : focus.status === "paused" ? "Paused" : "Focusing";
   return (
-    <li className="flex items-center gap-3 px-3 py-2.5">
-      <button
-        onClick={onComplete}
-        role="checkbox"
-        aria-checked="false"
-        aria-label={`Mark "${t.title}" as done`}
-        className="flex size-5 shrink-0 items-center justify-center rounded-full border-2 border-faint text-transparent transition hover:border-emerald-500 hover:text-emerald-500"
-      >
-        <CheckIcon className="size-3" />
-      </button>
-      <Link to={`/projects/${t.project_id}?task=${t.id}`} className="min-w-0 flex-1">
-        <span className="block truncate font-medium hover:text-accent">{t.title}</span>
-        <span className="flex items-center gap-2 text-xs text-muted">
-          <span className="truncate">{project?.title ?? "Project"}</span>
-          <span className="inline-flex shrink-0 items-center gap-1">
-            <span className="size-2 rounded-full" style={{ background: priority.color }} />{priority.label}
-          </span>
-          {t.status === "blocked" && <span className="shrink-0 font-medium text-danger">Blocked</span>}
-          {t.status === "review" && <span className="shrink-0">In review</span>}
-        </span>
-      </Link>
-      {due && <span className={`shrink-0 text-xs ${dueToneClass[due.tone]}`}>{due.text}</span>}
-    </li>
+    <section className={`card glass focus-card ${idle ? "" : "on"}`}>
+      <div className="focus-glow" />
+      <div className="card-h"><div><h3>Focus</h3><div className="sub">The island keeps the time</div></div></div>
+      <div className="focus-body">
+        <div className="focus-dial">
+          <svg viewBox="0 0 96 96" aria-hidden="true">
+            <circle cx="48" cy="48" r={R} fill="none" stroke="var(--border-2)" strokeWidth="5" />
+            <circle cx="48" cy="48" r={R} fill="none" stroke="var(--orange)" strokeWidth="5" strokeLinecap="round" strokeDasharray={L} strokeDashoffset={L * (1 - rem / total)} />
+          </svg>
+          <div className="c"><b>{mmss(rem)}</b><span>{label}</span></div>
+        </div>
+        <div>
+          <div className="font-semibold">{Math.round(total / 60)}-minute block</div>
+          <div className="pill-row">
+            {idle ? (
+              <Button size="sm" onClick={() => startFocus(session)}><PlayIcon className="ic xs" />Start focus</Button>
+            ) : (
+              <>
+                <Button size="sm" variant="secondary" onClick={togglePause}>
+                  {focus.status === "paused" ? <><PlayIcon className="ic xs" />Resume</> : <><PauseGlyph />Pause</>}
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => endFocus(false)}><StopGlyph />End</Button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const PauseGlyph = () => <svg viewBox="0 0 24 24" fill="currentColor" className="ic xs" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>;
+const StopGlyph = () => <svg viewBox="0 0 24 24" fill="currentColor" className="ic xs" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5" /></svg>;
+
+function ThisWeek({ completed, monday, lastMonday }) {
+  const todayIdx = (new Date().getDay() + 6) % 7;
+  const days = DOW.map((label, i) => {
+    const start = new Date(monday); start.setDate(start.getDate() + i);
+    const end = new Date(start); end.setDate(end.getDate() + 1);
+    const n = completed.filter((t) => { const at = new Date(t.completed_at); return at >= start && at < end; }).length;
+    return { label, n, future: i > todayIdx, today: i === todayIdx };
+  });
+  const total = days.reduce((a, d) => a + d.n, 0);
+  const last = completed.filter((t) => { const at = new Date(t.completed_at); return at >= lastMonday && at < monday; }).length;
+  // Compare this week's pace so far with last week's total, as the sample does.
+  const pace = last ? Math.round((((total / (todayIdx + 1)) * 7) - last) / last * 100) : 0;
+  const max = Math.max(6, ...days.map((d) => d.n));
+  return (
+    <section className="card glass span-2">
+      <div className="card-h">
+        <div><h3>This week</h3><div className="sub">Tasks the team finished</div></div>
+        <Link className="act-btn" to="/insights" aria-label="Open insights"><ArrowUpRightIcon className="ic sm" /></Link>
+      </div>
+      <div>
+        <span className="big-num">{total}</span> <span className="muted">finished so far</span>
+        {last > 0 && <> &nbsp;<span className={pace < 0 ? "delta-down" : "delta-up"}>{pace > 0 ? "+" : ""}{pace}% vs last week</span></>}
+      </div>
+      <div className="week-bars">
+        {days.map((d) => (
+          <div key={d.label} className={`wb ${d.today ? "today" : ""}`} title={`${d.label}: ${d.n} finished`}>
+            <div className="track"><div className="fill" style={{ height: `${d.future ? 2 : Math.max(4, (d.n / max) * 100)}%` }} /></div>
+            <span>{d.label}</span>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }

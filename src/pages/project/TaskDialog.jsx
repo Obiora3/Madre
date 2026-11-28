@@ -7,18 +7,22 @@ import { toast } from "../../components/toast.jsx";
 import { PRIORITIES, TASK_STATUSES } from "../../lib/constants.js";
 import { formatDate } from "../../lib/format.js";
 
-const blank = { title: "", description: "", assignee_id: "", status: "todo", priority: "medium", due_date: "" };
+const blank = { title: "", description: "", assignee_id: "", status: "todo", priority: "medium", due_date: "", project_id: "" };
 
-/** Full task editor with the task's comments. `task` null + open = new task. */
-export function TaskDialog({ open, task, members, onClose, onSave, onDelete, saving, deleting, comments = [], commentHandlers }) {
+/**
+ * Full task editor with the task's comments. `task` null + open = new task.
+ * Pass `projects` to show a Project field (the Tasks page works across projects);
+ * `defaults` pre-fills a new task (e.g. the column's status).
+ */
+export function TaskDialog({ open, task, members, projects, defaults, onClose, onSave, onDelete, saving, deleting, comments = [], commentHandlers }) {
   const [form, setForm] = useState(blank);
   const [confirming, setConfirming] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setConfirming(false);
-    setForm(task ? Object.fromEntries(Object.keys(blank).map((k) => [k, task[k] ?? ""])) : blank);
-  }, [open, task]);
+    setForm(task ? Object.fromEntries(Object.keys(blank).map((k) => [k, task[k] ?? ""])) : { ...blank, ...defaults });
+  }, [open, task]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
 
@@ -31,6 +35,8 @@ export function TaskDialog({ open, task, members, onClose, onSave, onDelete, sav
       assignee_id: form.assignee_id || null,
       due_date: form.due_date || null,
     };
+    // A task's project is chosen when it is created; moving it would strand its comments.
+    if (projects && !task) { if (!fields.project_id) return; } else delete fields.project_id;
     try {
       await onSave(task ? { id: task.id, ...fields } : fields);
       toast(task ? "Task updated" : "Task added");
@@ -75,6 +81,16 @@ export function TaskDialog({ open, task, members, onClose, onSave, onDelete, sav
               <Input value={form.title} onChange={set("title")} required autoFocus={!task} placeholder="What needs doing?" />
             </Field>
           </div>
+          {projects && !task && (
+            <div className="sm:col-span-2">
+              <Field label="Project">
+                <Select value={form.project_id} onChange={set("project_id")} required>
+                  <option value="" disabled>Choose a project</option>
+                  {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                </Select>
+              </Field>
+            </div>
+          )}
           <Field label="Assignee">
             <Select value={form.assignee_id} onChange={set("assignee_id")}>
               <option value="">Unassigned</option>

@@ -7,8 +7,10 @@ and email/WhatsApp alerts. Vite + React + Supabase, deployed on Vercel.
 >
 > **V3 (in progress, `v3` branch)** gives Madre the exact look and behaviour of the Pane sample
 > (`Madre V3/pane/index.html`), phase by phase. Phase 1 — glass re-skin — ports the sample's stylesheet
-> (`src/styles/pane.css`), shell, island and Settings. Apply `supabase/migrations/20261129000000_v3_appearance.sql`
-> so appearance settings follow each member across devices (until then they are kept per browser).
+> (`src/styles/pane.css`), shell, island and Settings. Phase 2 adds the sample's Home (Today view), the Tasks
+> board across projects, the focus timer in the island, and alerts held during focus.
+> Apply `supabase/migrations/20261129000000_v3_appearance.sql` and `20261130000000_v3_events_focus.sql`:
+> until then appearance and focus are kept per browser, and meetings can't be saved.
 
 ## Stack
 

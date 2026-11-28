@@ -9,10 +9,11 @@ import { Modal } from "../../components/controls.jsx";
 import { toast } from "../../components/toast.jsx";
 import {
   AutoIcon, BadgeIcon, BellIcon, CheckIcon, ChevronRightIcon, DatabaseIcon, DownloadIcon, DropIcon, KeyIcon,
-  LayersIcon, LogOutIcon, MailIcon, MinusIcon, MoonIcon, PaletteIcon, PhoneIcon, PlusIcon, ShieldIcon, SunIcon,
+  LayersIcon, LogOutIcon, MailIcon, MinusIcon, MoonIcon, PaletteIcon, PhoneIcon, PlayIcon, PlusIcon, ShieldIcon, SunIcon,
   TimerIcon, UserIcon,
 } from "../../components/icons.jsx";
 import { ACCENTS, WALLPAPERS, setAppearance, useAppearance } from "../../lib/appearance.js";
+import { endFocus, mmss, remainingSeconds, startFocus, useFocus, useTick } from "../../lib/focus.js";
 import { TASK_STATUSES, byId } from "../../lib/constants.js";
 import { formatPhone, normalisePhone } from "../../lib/phone.js";
 import { useMembers, useLookup, useUpdateProfile } from "../../lib/queries.js";
@@ -315,12 +316,25 @@ function Stepper({ label, value, min, max, step, onChange }) {
 function FocusSection() {
   const { me } = useAuth();
   const a = useAppearance();
+  const focus = useFocus();
+  useTick(focus.status !== "idle");
+  const idle = focus.status === "idle";
   return (
     <section className="glass card" id="sec-focus">
       <SectionHead title="Focus" sub="The timer the island keeps" />
       <div className="steppers">
         <Stepper label="Session" value={a.session} min={5} max={120} step={5} onChange={(session) => setAppearance({ session }, me.id)} />
         <Stepper label="Break" value={a.brk} min={1} max={30} step={1} onChange={(brk) => setAppearance({ brk }, me.id)} />
+      </div>
+      <div className="srow">
+        <Sq icon={PlayIcon} color="#f97316" />
+        <div className="grow">
+          <div className="t">Start a session now</div>
+          <div className="d">{idle ? `${a.session} minutes of focus, alerts held` : `In focus · ${mmss(remainingSeconds(focus))} left`}</div>
+        </div>
+        {idle
+          ? <Button size="sm" onClick={() => startFocus(a.session)}><PlayIcon className="ic xs" />Start</Button>
+          : <Button size="sm" variant="secondary" onClick={() => endFocus(false)}>End session</Button>}
       </div>
     </section>
   );

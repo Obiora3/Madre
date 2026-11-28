@@ -100,6 +100,8 @@ function subscribe(fn) {
   return () => listeners.delete(fn);
 }
 
+export const getAppearance = () => current;
+
 export function useAppearance() {
   return useSyncExternalStore(subscribe, () => current);
 }

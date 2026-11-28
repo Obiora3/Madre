@@ -3,13 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
-import { effectiveTheme, setAppearance, syncFromMember, useAppearance } from "../lib/appearance.js";
+import { effectiveTheme, getAppearance, setAppearance, syncFromMember, useAppearance } from "../lib/appearance.js";
+import { endFocus, getFocusStatus, loadFocus, setBreakGetter, startFocus, togglePause, useFocus } from "../lib/focus.js";
 import { timeAgo } from "../lib/format.js";
-import { useClients, useLookup, useMembers, useProjects, useWorkspaceActivity } from "../lib/queries.js";
+import { useAllTasks, useClients, useLookup, useMembers, useProjects, useWorkspaceActivity } from "../lib/queries.js";
 import { Avatar, Logo } from "../components/ui.jsx";
 import {
   BellIcon, BriefcaseIcon, CalendarIcon, ChartIcon, FolderIcon, HomeIcon, MoonIcon, PlusIcon, SearchIcon,
-  SettingsIcon, SunIcon, TasksIcon, UsersIcon,
+  SettingsIcon, SunIcon, TasksIcon, TimerIcon, UsersIcon,
 } from "../components/icons.jsx";
 
 // Same seven items, same order as the sample.
@@ -56,6 +57,7 @@ function Actions({ onSearch }) {
   const latest = activity.data?.[0] ? Date.parse(activity.data[0].created_at) : 0;
   const unread = latest > seen && activity.data?.some((a) => a.actor_id !== me.id && Date.parse(a.created_at) > seen);
   const ref = useRef(null);
+  const focusing = useFocus().status !== "idle";
 
   useEffect(() => {
     if (!open) return;
@@ -77,7 +79,7 @@ function Actions({ onSearch }) {
     <div ref={ref}>
       <div className="actions glass">
         <button className="act-btn" data-act="search" title="Search (Ctrl K)" aria-label="Search" onClick={onSearch}><SearchIcon /></button>
-        <button className="act-btn" data-act="new" title="New project" aria-label="New project" onClick={() => navigate("/projects?new=1")}><PlusIcon /></button>
+        <button className="act-btn" data-act="new" title="New task (N)" aria-label="New task" onClick={() => navigate("/tasks?new=1")}><PlusIcon /></button>
         <button className="act-btn" data-act="theme" title="Toggle theme" aria-label="Toggle theme" onClick={() => setAppearance({ theme: dark ? "light" : "dark" }, me.id)}>
           {dark ? <SunIcon /> : <MoonIcon />}
         </button>
@@ -88,6 +90,7 @@ function Actions({ onSearch }) {
       {open && (
         <div className="dropdown glass" role="dialog" aria-label="Notifications">
           <div className="flex justify-between px-2.5 py-2"><b>Notifications</b></div>
+          {focusing && <p className="px-2.5 pb-2 text-xs text-muted">Held during focus: email and WhatsApp alerts wait until your session ends.</p>}
           {!activity.data?.length && <p className="px-2.5 py-3 text-muted">Nothing new yet.</p>}
           {activity.data?.map((a) => {
             const who = members.get(a.actor_id);
@@ -107,11 +110,14 @@ function Actions({ onSearch }) {
   );
 }
 
-/** Ctrl K search: pages, projects and clients (tasks join in Phase 2). */
+/** Ctrl K search: actions, tasks, projects, clients and pages. */
 function Palette({ onClose }) {
   const navigate = useNavigate();
   const projects = useProjects();
   const clients = useClients();
+  const tasks = useAllTasks();
+  const focus = useFocus();
+  const projectById = useLookup(projects);
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const inputRef = useRef(null);
@@ -120,14 +126,22 @@ function Palette({ onClose }) {
   const items = useMemo(() => {
     const s = q.trim().toLowerCase();
     const match = (t) => !s || t.toLowerCase().includes(s);
+    const actions = [
+      { group: "Actions", label: "New task", icon: PlusIcon, to: "/tasks?new=1" },
+      focus.status === "idle"
+        ? { group: "Actions", label: "Start focus session", icon: TimerIcon, run: () => startFocus(getAppearance().session) }
+        : { group: "Actions", label: "End focus session", icon: TimerIcon, run: () => endFocus(false) },
+    ].filter((a) => match(a.label));
     return [
+      ...actions,
+      ...(s ? (tasks.data ?? []).filter((t) => match(t.title)).slice(0, 8).map((t) => ({ group: "Tasks", label: t.title, hint: projectById.get(t.project_id)?.title, icon: TasksIcon, to: `/tasks?task=${t.id}` })) : []),
       ...NAV.filter((n) => match(n.label)).map((n) => ({ group: "Pages", label: n.label, icon: n.icon, to: n.to })),
       ...(s ? (projects.data ?? []).filter((p) => match(p.title)).slice(0, 8).map((p) => ({ group: "Projects", label: p.title, icon: FolderIcon, to: `/projects/${p.id}` })) : []),
       ...(s ? (clients.data ?? []).filter((c) => match(c.name)).slice(0, 5).map((c) => ({ group: "Clients", label: c.name, icon: BriefcaseIcon, to: `/clients/${c.id}` })) : []),
     ];
-  }, [q, projects.data, clients.data]);
+  }, [q, projects.data, clients.data, tasks.data, focus.status, projectById]);
 
-  const go = (it) => { if (!it) return; onClose(); navigate(it.to); };
+  const go = (it) => { if (!it) return; onClose(); if (it.run) it.run(); else navigate(it.to); };
   const at = Math.min(sel, Math.max(0, items.length - 1));
   let lastGroup = "";
 
@@ -139,7 +153,7 @@ function Palette({ onClose }) {
           <input
             ref={inputRef}
             value={q}
-            placeholder="Search projects, clients, pages…"
+            placeholder="Search tasks, projects, clients, pages…"
             onChange={(e) => { setQ(e.target.value); setSel(0); }}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") { e.preventDefault(); setSel(Math.min(items.length - 1, at + 1)); }
@@ -157,10 +171,10 @@ function Palette({ onClose }) {
             lastGroup = it.group;
             const Icon = it.icon;
             return (
-              <div key={`${it.group}-${it.to}`}>
+              <div key={`${it.group}-${it.to ?? it.label}`}>
                 {head}
                 <button className={`ri ${i === at ? "on" : ""}`} onMouseEnter={() => setSel(i)} onClick={() => go(it)}>
-                  <Icon className="ic sm" />{it.label}
+                  <Icon className="ic sm" />{it.label}{it.hint && <span className="k">{it.hint}</span>}
                 </button>
               </div>
             );
@@ -177,14 +191,27 @@ export function AppLayout() {
   const navigate = useNavigate();
   const [palette, setPalette] = useState(false);
 
-  // Adopt the appearance saved on the member row once it has loaded.
-  useEffect(() => { syncFromMember(me); }, [me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Adopt the appearance saved on the member row, and load the focus session (again whenever the
+  // tab comes back into view, so a session started or ended on another device shows up here).
+  useEffect(() => {
+    syncFromMember(me);
+    setBreakGetter(() => getAppearance().brk);
+    loadFocus(me.id);
+    const again = () => document.visibilityState === "visible" && loadFocus(me.id);
+    document.addEventListener("visibilitychange", again);
+    return () => document.removeEventListener("visibilitychange", again);
+  }, [me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Keyboard shortcuts from the sample: Ctrl K search, 1–7 jump to a page.
+  // Keyboard shortcuts from the sample: Ctrl K search, N new task, F start/pause focus, 1–7 pages.
   useEffect(() => {
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette(true); return; }
       if (isTyping() || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("[role=dialog][aria-modal=true]")) return;
+      if (e.key === "n") { e.preventDefault(); navigate("/tasks?new=1"); return; }
+      if (e.key === "f") {
+        if (getFocusStatus() === "idle") startFocus(getAppearance().session); else togglePause();
+        return;
+      }
       const i = "1234567".indexOf(e.key);
       if (i >= 0) navigate(NAV[i].to);
     };

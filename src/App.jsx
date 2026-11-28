@@ -13,23 +13,16 @@ import { Projects } from "./pages/projects/Projects.jsx";
 import { ProjectDetail } from "./pages/project/ProjectDetail.jsx";
 import { ProjectReport } from "./pages/project/ProjectReport.jsx";
 import { Team } from "./pages/Team.jsx";
+import { Tasks } from "./pages/Tasks.jsx";
 import { ComingSoon } from "./pages/ComingSoon.jsx";
-import { CalendarIcon, ChartIcon, TasksIcon } from "./components/icons.jsx";
+import { CalendarIcon, ChartIcon } from "./components/icons.jsx";
 
 const router = createBrowserRouter([
   {
     element: <AppLayout />,
     children: [
       { index: true, element: <Home /> },
-      {
-        path: "tasks",
-        element: (
-          <ComingSoon title="Tasks" subtitle="Every task across your projects" phase={2} icon={TasksIcon}>
-            One board for every project — To do, In progress, In review and Done — with filters, a list view and
-            drag-and-drop. Until then, open a project to work on its tasks.
-          </ComingSoon>
-        ),
-      },
+      { path: "tasks", element: <Tasks /> },
       {
         path: "calendar",
         element: (
