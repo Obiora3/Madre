@@ -72,7 +72,18 @@ export default defineConfig(({ mode }) => {
       host: "0.0.0.0"
     },
     build: {
-      sourcemap: false
+      sourcemap: false,
+      rollupOptions: {
+        output: {
+          // Libraries in their own files: they download in parallel and stay cached across app updates.
+          manualChunks: {
+            react: ["react", "react-dom"],
+            router: ["react-router"],
+            supabase: ["@supabase/supabase-js"],
+            query: ["@tanstack/react-query"],
+          },
+        },
+      },
     }
   };
 });

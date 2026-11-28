@@ -396,6 +396,19 @@ select.p-input option { background: var(--solid); color: var(--text); }
 /* ---------- Animations ---------- */
 .page { animation: pageIn .35s cubic-bezier(.3,.8,.3,1); }
 body.reduce .page, body.reduce .modal { animation: none; }
+.wall-fade { transition: opacity .6s ease; }
+
+/* Low-power glass: switched on automatically when the device can't keep up with the blur
+   (src/lib/appearance.js measures the frame rate once). Looks like the sample's solid surfaces. */
+body.lowfx .glass {
+  background: color-mix(in srgb, var(--solid) 94%, transparent);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page, .modal, .palette, .dropdown, .overlay { animation: none !important; }
+  .island, .ring-svg circle, .wb .fill, .wall, .toggle::after, .proj-card, .tcard { transition: none !important; }
+}
 
 /* ---------- Responsive ---------- */
 @media (max-width: 980px) {

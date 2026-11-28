@@ -28,7 +28,12 @@ export function TaskEditor({ open, task, defaults, onClose }) {
   );
 
   function onSave(fields) {
-    if (fields.id) return save.mutateAsync(fields);
+    if (fields.id) {
+      // Send only what changed, so a teammate's edit to another field of this task isn't overwritten.
+      const changed = Object.fromEntries(Object.entries(fields).filter(([k, v]) => k !== "id" && (task?.[k] ?? null) !== (v ?? null)));
+      if (!Object.keys(changed).length) return Promise.resolve(task);
+      return save.mutateAsync({ id: fields.id, ...changed });
+    }
     // New tasks go to the bottom of their column.
     const all = queryClient.getQueryData(["tasks", "all"]) ?? [];
     const position = Math.max(0, ...all.map((t) => t.position ?? 0)) + 1;

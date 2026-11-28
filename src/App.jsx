@@ -4,34 +4,31 @@ import { AppLayout } from "./layouts/AppLayout.jsx";
 import { ErrorText, FullPageSpinner } from "./components/ui.jsx";
 import { ResetPassword, SignIn } from "./pages/SignIn.jsx";
 import { Onboarding } from "./pages/Onboarding.jsx";
-import { Settings } from "./pages/settings/Settings.jsx";
 import { NotFound } from "./pages/NotFound.jsx";
 import { Home } from "./pages/Home.jsx";
-import { Clients } from "./pages/clients/Clients.jsx";
-import { ClientDetail } from "./pages/clients/ClientDetail.jsx";
 import { Projects } from "./pages/projects/Projects.jsx";
-import { ProjectDetail } from "./pages/project/ProjectDetail.jsx";
-import { ProjectReport } from "./pages/project/ProjectReport.jsx";
-import { Team } from "./pages/Team.jsx";
-import { Tasks } from "./pages/Tasks.jsx";
-import { Calendar } from "./pages/Calendar.jsx";
-import { Insights } from "./pages/Insights.jsx";
+import { Clients } from "./pages/clients/Clients.jsx"; // part of Projects (its Clients view)
+
+// Home and Projects ship with the app; every other page downloads the first time it's opened
+// (V3 phase 4: a smaller first load). React Router waits for the page before switching to it.
+const page = (load, name) => () => load().then((m) => ({ Component: m[name] }));
 
 const router = createBrowserRouter([
   {
     element: <AppLayout />,
+    hydrateFallbackElement: <FullPageSpinner />,
     children: [
       { index: true, element: <Home /> },
-      { path: "tasks", element: <Tasks /> },
-      { path: "calendar", element: <Calendar /> },
-      { path: "insights", element: <Insights /> },
-      { path: "team", element: <Team /> },
+      { path: "tasks", lazy: page(() => import("./pages/Tasks.jsx"), "Tasks") },
+      { path: "calendar", lazy: page(() => import("./pages/Calendar.jsx"), "Calendar") },
+      { path: "insights", lazy: page(() => import("./pages/Insights.jsx"), "Insights") },
+      { path: "team", lazy: page(() => import("./pages/Team.jsx"), "Team") },
       { path: "projects", element: <Projects /> },
-      { path: "projects/:projectId", element: <ProjectDetail /> },
-      { path: "projects/:projectId/report", element: <ProjectReport /> },
+      { path: "projects/:projectId", lazy: page(() => import("./pages/project/ProjectDetail.jsx"), "ProjectDetail") },
+      { path: "projects/:projectId/report", lazy: page(() => import("./pages/project/ProjectReport.jsx"), "ProjectReport") },
       { path: "clients", element: <Clients /> },
-      { path: "clients/:clientId", element: <ClientDetail /> },
-      { path: "settings/*", element: <Settings /> },
+      { path: "clients/:clientId", lazy: page(() => import("./pages/clients/ClientDetail.jsx"), "ClientDetail") },
+      { path: "settings/*", lazy: page(() => import("./pages/settings/Settings.jsx"), "Settings") },
       { path: "signin", element: <Navigate to="/" replace /> },
       { path: "*", element: <NotFound /> },
     ],

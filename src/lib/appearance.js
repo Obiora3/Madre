@@ -56,11 +56,29 @@ const mql = window.matchMedia("(prefers-color-scheme: light)");
 
 export const effectiveTheme = (a = current) => (a.theme === "auto" ? (mql.matches ? "light" : "dark") : a.theme);
 
+let shownWall = null;
+
+// Gradients can't be transitioned, so a wallpaper change lays the old one on top and fades it out.
+function crossFadeWall(next) {
+  const old = shownWall;
+  shownWall = next;
+  if (!old || old === next || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const wall = document.querySelector(".wall");
+  if (!wall) return;
+  const veil = document.createElement("div");
+  veil.className = "wall wall-fade";
+  veil.style.background = old;
+  wall.after(veil);
+  setTimeout(() => { veil.style.opacity = "0"; }, 30);
+  setTimeout(() => veil.remove(), 700);
+}
+
 export function applyAppearance(a = current) {
   const root = document.documentElement;
   root.classList.toggle("dark", effectiveTheme(a) === "dark");
   root.style.setProperty("--accent", ACCENTS[a.accent]);
   root.style.setProperty("--wall", WALLPAPERS[a.wallpaper]);
+  crossFadeWall(WALLPAPERS[a.wallpaper]);
   document.body.classList.toggle("glass-clear", a.glass === "clear");
   document.body.classList.toggle("reduce", a.reduce);
 }
@@ -101,6 +119,30 @@ function subscribe(fn) {
 }
 
 export const getAppearance = () => current;
+
+/**
+ * Measures the frame rate once, a few seconds after load, while the app is on screen. If frames
+ * take longer than ~28 ms (under ~35 fps) the glass blur is what's costing it, so it switches to
+ * low-power glass (solid surfaces) for this visit. The member's own settings are not changed.
+ */
+function probeFrameRate() {
+  if (document.visibilityState !== "visible") {
+    document.addEventListener("visibilitychange", probeFrameRate, { once: true });
+    return;
+  }
+  const times = [];
+  let last = performance.now();
+  const step = (now) => {
+    times.push(now - last);
+    last = now;
+    if (times.length < 60) return requestAnimationFrame(step);
+    if (document.visibilityState !== "visible") return; // throttled in the background: measurement is meaningless
+    const median = [...times].sort((a, b) => a - b)[30];
+    document.body.classList.toggle("lowfx", median > 28);
+  };
+  requestAnimationFrame(step);
+}
+setTimeout(probeFrameRate, 3000);
 
 export function useAppearance() {
   return useSyncExternalStore(subscribe, () => current);

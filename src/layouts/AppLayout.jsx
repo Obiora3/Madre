@@ -6,6 +6,7 @@ import { useAuth } from "../auth/AuthProvider.jsx";
 import { effectiveTheme, getAppearance, setAppearance, syncFromMember, useAppearance } from "../lib/appearance.js";
 import { endFocus, getFocusStatus, loadFocus, setBreakGetter, startFocus, togglePause, useFocus } from "../lib/focus.js";
 import { timeAgo } from "../lib/format.js";
+import { useRealtime } from "../lib/realtime.js";
 import { useAllTasks, useClients, useLookup, useMembers, useProjects, useWorkspaceActivity } from "../lib/queries.js";
 import { Avatar, Logo } from "../components/ui.jsx";
 import {
@@ -45,17 +46,42 @@ function Sidebar() {
 
 const BELL_KEY = "madre-bell-seen";
 
+/**
+ * The activity that concerns me, as the sample's bell shows it: tasks assigned to me, blocked
+ * tasks in projects I lead, and comments on my tasks or projects. Never my own actions.
+ */
+function personalNotifications(activity, { me, tasks, projects }) {
+  const out = [];
+  for (const a of activity) {
+    if (!a.actor_id || a.actor_id === me.id) continue;
+    const task = a.task_id ? tasks.get(a.task_id) : null;
+    const project = a.project_id ? projects.get(a.project_id) : null;
+    const leadsProject = project?.owner_id === me.id;
+    const title = task ? `“${task.title}”` : "a task";
+    let text = null;
+    if (a.kind === "task_assigned" && a.meta?.to === me.id) text = `assigned you ${title}`;
+    else if (a.kind === "task_created" && task?.assignee_id === me.id) text = `gave you a new task: ${title}`;
+    else if (a.kind === "task_status" && a.meta?.to === "blocked" && leadsProject) text = `marked ${title} as blocked in ${project.title}`;
+    else if (a.kind === "comment" && (task?.assignee_id === me.id || leadsProject)) text = task ? `commented on ${title}` : `commented on ${project?.title ?? "a project"}`;
+    if (text) out.push({ ...a, text });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
 function Actions({ onSearch }) {
   const { me } = useAuth();
   const navigate = useNavigate();
   const appearance = useAppearance();
   const dark = effectiveTheme(appearance) === "dark";
   const [open, setOpen] = useState(false);
-  const activity = useWorkspaceActivity(15);
+  const activity = useWorkspaceActivity(60);
   const members = useLookup(useMembers());
+  const tasks = useLookup(useAllTasks());
+  const projects = useLookup(useProjects());
   const [seen, setSeen] = useState(() => { try { return Number(localStorage.getItem(BELL_KEY)) || 0; } catch { return 0; } });
-  const latest = activity.data?.[0] ? Date.parse(activity.data[0].created_at) : 0;
-  const unread = latest > seen && activity.data?.some((a) => a.actor_id !== me.id && Date.parse(a.created_at) > seen);
+  const mine = useMemo(() => personalNotifications(activity.data ?? [], { me, tasks, projects }), [activity.data, me, tasks, projects]);
+  const unreadCount = mine.filter((n) => Date.parse(n.created_at) > seen).length;
   const ref = useRef(null);
   const focusing = useFocus().status !== "idle";
 
@@ -68,7 +94,10 @@ function Actions({ onSearch }) {
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
   }, [open]);
 
+  // What was unread when the menu opened stays highlighted while it is open.
+  const seenAtOpen = useRef(seen);
   function toggleBell() {
+    if (!open) seenAtOpen.current = seen;
     setOpen((o) => !o);
     const now = Date.now();
     setSeen(now);
@@ -83,23 +112,37 @@ function Actions({ onSearch }) {
         <button className="act-btn" data-act="theme" title="Toggle theme" aria-label="Toggle theme" onClick={() => setAppearance({ theme: dark ? "light" : "dark" }, me.id)}>
           {dark ? <SunIcon /> : <MoonIcon />}
         </button>
-        <button className="act-btn" data-act="bell" title="Notifications" aria-label="Notifications" aria-expanded={open} onClick={toggleBell}>
-          <BellIcon />{unread && <span className="dot" />}
+        <button
+          className="act-btn"
+          data-act="bell"
+          title="Notifications"
+          aria-label={unreadCount ? `Notifications, ${unreadCount} new` : "Notifications"}
+          aria-expanded={open}
+          onClick={toggleBell}
+        >
+          <BellIcon />{unreadCount > 0 && <span className="dot" />}
         </button>
       </div>
       {open && (
         <div className="dropdown glass" role="dialog" aria-label="Notifications">
-          <div className="flex justify-between px-2.5 py-2"><b>Notifications</b></div>
-          {focusing && <p className="px-2.5 pb-2 text-xs text-muted">Held during focus: email and WhatsApp alerts wait until your session ends.</p>}
-          {!activity.data?.length && <p className="px-2.5 py-3 text-muted">Nothing new yet.</p>}
-          {activity.data?.map((a) => {
-            const who = members.get(a.actor_id);
+          <div className="flex items-baseline justify-between px-2.5 py-2">
+            <b>Notifications</b>
+            {focusing && <span className="text-[11px] text-muted">Held during focus</span>}
+          </div>
+          {!mine.length && <p className="px-2.5 py-3 text-muted">Nothing for you yet. You'll see tasks assigned to you, blocked work in your projects and comments on your tasks.</p>}
+          {mine.map((n) => {
+            const who = members.get(n.actor_id);
             return (
-              <Link key={a.id} to={a.project_id ? `/projects/${a.project_id}` : "/"} onClick={() => setOpen(false)} className="nt">
+              <Link
+                key={n.id}
+                to={n.task_id && tasks.get(n.task_id) ? `/tasks?task=${n.task_id}` : n.project_id ? `/projects/${n.project_id}` : "/"}
+                onClick={() => setOpen(false)}
+                className={`nt ${Date.parse(n.created_at) > seenAtOpen.current ? "unread" : ""}`}
+              >
                 <Avatar name={who?.name ?? "Someone"} src={who?.avatar_url} size={24} />
                 <div className="min-w-0">
-                  <div><b>{who?.name?.split(" ")[0] ?? "Someone"}</b> {a.summary}</div>
-                  <div className="when">{timeAgo(a.created_at)}</div>
+                  <div><b>{who?.name?.split(" ")[0] ?? "Someone"}</b> {n.text}</div>
+                  <div className="when">{timeAgo(n.created_at)}</div>
                 </div>
               </Link>
             );
@@ -186,7 +229,8 @@ function Palette({ onClose }) {
 }
 
 export function AppLayout() {
-  const { me } = useAuth();
+  const { me, workspace } = useAuth();
+  useRealtime(workspace?.id, me?.id);
   const location = useLocation();
   const navigate = useNavigate();
   const [palette, setPalette] = useState(false);

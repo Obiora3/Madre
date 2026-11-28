@@ -10,9 +10,12 @@ and email/WhatsApp alerts. Vite + React + Supabase, deployed on Vercel.
 > (`src/styles/pane.css`), shell, island and Settings. Phase 2 adds the sample's Home (Today view), the Tasks
 > board across projects, the focus timer in the island, and alerts held during focus. Phase 3 rebuilds
 > Projects (cards, with Clients on the same page), Calendar, Insights and Team to the sample.
-> Apply `supabase/migrations/20261129000000_v3_appearance.sql`, `20261130000000_v3_events_focus.sql` and
-> `20261201000000_v3_capacity.sql`: until then appearance and focus are kept per browser, meetings can't be
-> saved, and everyone's capacity is 32h.
+> Phase 4 adds live updates (Supabase Realtime), a personal notifications bell, the sample's motion, and a
+> smaller first load (pages and libraries load separately; low-power glass on slow devices).
+> Apply `supabase/migrations/20261129000000_v3_appearance.sql`, `20261130000000_v3_events_focus.sql`,
+> `20261201000000_v3_capacity.sql` and `20261202000000_v3_realtime.sql`: until then appearance and focus are
+> kept per browser, meetings can't be saved, everyone's capacity is 32h, and teammates' changes appear on a
+> 30-second refresh instead of live.
 
 ## Stack
 

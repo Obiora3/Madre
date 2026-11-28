@@ -1,6 +1,6 @@
 // Home, built to the Pane sample's Today view: greeting, stats, rings, Up next, Focus,
 // My tasks and This week — all from live data.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { Avatar, Button, ErrorText, Spinner } from "../components/ui.jsx";
@@ -189,7 +189,19 @@ function inLabel(start, now) {
   return `in ${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
+/** False on the first paint, true right after: lets rings and bars animate in from empty. */
+function useEntered() {
+  const [entered, setEntered] = useState(false);
+  useEffect(() => {
+    // A timer, not animation frames: frames don't run in background tabs, which would leave the rings empty.
+    const id = setTimeout(() => setEntered(true), 40);
+    return () => clearTimeout(id);
+  }, []);
+  return entered;
+}
+
 function Rings({ rings, size = 150 }) {
+  const entered = useEntered();
   const c = size / 2;
   const sw = 13;
   return (
@@ -201,7 +213,7 @@ function Rings({ rings, size = 150 }) {
         return (
           <g key={i}>
             <circle cx={c} cy={c} r={r} fill="none" stroke={rg.color} strokeOpacity=".18" strokeWidth={sw} />
-            <circle cx={c} cy={c} r={r} fill="none" stroke={rg.color} strokeWidth={sw} strokeLinecap="round" strokeDasharray={L} strokeDashoffset={L * (1 - p)} style={{ filter: `drop-shadow(0 0 6px ${rg.color}66)` }} />
+            <circle cx={c} cy={c} r={r} fill="none" stroke={rg.color} strokeWidth={sw} strokeLinecap="round" strokeDasharray={L} strokeDashoffset={entered ? L * (1 - p) : L} style={{ filter: `drop-shadow(0 0 6px ${rg.color}66)` }} />
           </g>
         );
       })}
@@ -265,6 +277,7 @@ function ThisWeek({ completed, monday, lastMonday }) {
   // Compare this week's pace so far with last week's total, as the sample does.
   const pace = last ? Math.round((((total / (todayIdx + 1)) * 7) - last) / last * 100) : 0;
   const max = Math.max(6, ...days.map((d) => d.n));
+  const entered = useEntered();
   return (
     <section className="card glass span-2">
       <div className="card-h">
@@ -278,7 +291,7 @@ function ThisWeek({ completed, monday, lastMonday }) {
       <div className="week-bars">
         {days.map((d) => (
           <div key={d.label} className={`wb ${d.today ? "today" : ""}`} title={`${d.label}: ${d.n} finished`}>
-            <div className="track"><div className="fill" style={{ height: `${d.future ? 2 : Math.max(4, (d.n / max) * 100)}%` }} /></div>
+            <div className="track"><div className="fill" style={{ height: `${!entered || d.future ? 2 : Math.max(4, (d.n / max) * 100)}%` }} /></div>
             <span>{d.label}</span>
           </div>
         ))}
