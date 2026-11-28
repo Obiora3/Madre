@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, Field, Input, Select, Textarea } from "../../components/ui.jsx";
 import { ConfirmDialog, Modal } from "../../components/controls.jsx";
+import { CommentThread } from "../../components/Comments.jsx";
 import { TrashIcon } from "../../components/icons.jsx";
 import { toast } from "../../components/toast.jsx";
 import { PRIORITIES, TASK_STATUSES } from "../../lib/constants.js";
@@ -8,8 +9,8 @@ import { formatDate } from "../../lib/format.js";
 
 const blank = { title: "", description: "", assignee_id: "", status: "todo", priority: "medium", due_date: "" };
 
-/** Full task editor. `task` null + open = new task. Comments join this dialog in step 3. */
-export function TaskDialog({ open, task, members, onClose, onSave, onDelete, saving, deleting }) {
+/** Full task editor with the task's comments. `task` null + open = new task. */
+export function TaskDialog({ open, task, members, onClose, onSave, onDelete, saving, deleting, comments = [], commentHandlers }) {
   const [form, setForm] = useState(blank);
   const [confirming, setConfirming] = useState(false);
 
@@ -55,6 +56,7 @@ export function TaskDialog({ open, task, members, onClose, onSave, onDelete, sav
         open={open && !confirming}
         onClose={onClose}
         title={task ? "Edit task" : "New task"}
+        size={task ? "lg" : "md"}
         footer={
           <>
             {task && (
@@ -104,6 +106,14 @@ export function TaskDialog({ open, task, members, onClose, onSave, onDelete, sav
             </p>
           )}
         </form>
+        {task && commentHandlers && (
+          <section className="mt-5 border-t border-line pt-4">
+            <h3 className="mb-3 text-sm font-semibold">
+              Comments {comments.length > 0 && <span className="font-normal text-muted">{comments.length}</span>}
+            </h3>
+            <CommentThread comments={comments} members={members} {...commentHandlers} placeholder="Comment on this task…" />
+          </section>
+        )}
       </Modal>
 
       <ConfirmDialog

@@ -64,3 +64,34 @@ const naira = new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN
 export function formatMoney(amount) {
   return amount == null ? "" : naira.format(amount);
 }
+
+/** "just now", "5 min ago", "3 h ago", "Yesterday 14:05", or a date for older times. */
+export function timeAgo(timestamp) {
+  const then = new Date(timestamp);
+  const seconds = Math.round((Date.now() - then) / 1000);
+  if (seconds < 60) return "just now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+  const time = then.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const dayDiff = daysBetween(new Date(then.getFullYear(), then.getMonth(), then.getDate()), today());
+  if (dayDiff === 0) return `${Math.floor(seconds / 3600)} h ago`;
+  if (dayDiff === 1) return `Yesterday ${time}`;
+  return `${formatDate(toISODate(then))}, ${time}`;
+}
+
+/** Heading for a day in a feed: "Today", "Yesterday", or "Mon 24 Nov". */
+export function dayHeading(timestamp) {
+  const then = new Date(timestamp);
+  const dayDiff = daysBetween(new Date(then.getFullYear(), then.getMonth(), then.getDate()), today());
+  if (dayDiff === 0) return "Today";
+  if (dayDiff === 1) return "Yesterday";
+  return then.toLocaleDateString(undefined, {
+    weekday: "short", day: "numeric", month: "short",
+    ...(then.getFullYear() !== new Date().getFullYear() && { year: "numeric" }),
+  });
+}
+
+export function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}

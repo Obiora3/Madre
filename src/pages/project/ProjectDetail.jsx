@@ -4,16 +4,22 @@ import { useAuth } from "../../auth/AuthProvider.jsx";
 import { Avatar, Button, Card, EmptyState, ErrorText, Spinner } from "../../components/ui.jsx";
 import { ConfirmDialog, DateButton, MemberSelect, PillSelect, ProgressBar, ViewSwitcher } from "../../components/controls.jsx";
 import { Kanban } from "../../components/Kanban.jsx";
-import { ArrowLeftIcon, BoardIcon, ListIcon, PencilIcon, PlusIcon, TrashIcon } from "../../components/icons.jsx";
+import { CommentThread } from "../../components/Comments.jsx";
+import { ArrowLeftIcon, BoardIcon, ListIcon, MessageIcon, PencilIcon, PlusIcon, TrashIcon } from "../../components/icons.jsx";
 import { toast } from "../../components/toast.jsx";
 import { PRIORITIES, PROJECT_STATUSES, TASK_STATUSES, byId } from "../../lib/constants.js";
 import { dueInfo, dueToneClass, formatMoney } from "../../lib/format.js";
 import {
-  useClients, useDeleteProject, useDeleteTask, useLookup, useMembers, useProject, useSaveProject, useSaveTask, useTasks,
+  useClients, useComments, useDeleteComment, useDeleteProject, useDeleteTask, useFiles, useLookup, useMembers, useProject,
+  useSaveComment, useSaveProject, useSaveTask, useTasks,
 } from "../../lib/queries.js";
+import { ActivityPanel } from "./ActivityPanel.jsx";
+import { FilesPanel } from "./FilesPanel.jsx";
 import { ProjectForm } from "../projects/ProjectForm.jsx";
 import { QuickAdd, TaskList } from "./TaskList.jsx";
 import { TaskDialog } from "./TaskDialog.jsx";
+
+const TABS = ["tasks", "discussion", "files", "activity"];
 
 const TASK_VIEWS = [
   { id: "list", label: "List", icon: ListIcon },
@@ -26,6 +32,7 @@ export function ProjectDetail() {
   const { me } = useAuth();
   const [params, setParams] = useSearchParams();
   const view = params.get("view") === "board" ? "board" : "list";
+  const tab = TABS.includes(params.get("tab")) ? params.get("tab") : "tasks";
   const openTaskId = params.get("task"); // a task id, or "new"
   const [mineOnly, setMineOnly] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -42,6 +49,10 @@ export function ProjectDetail() {
   const deleteProject = useDeleteProject();
   const saveTask = useSaveTask(projectId);
   const deleteTask = useDeleteTask(projectId);
+  const commentsQuery = useComments(projectId);
+  const saveComment = useSaveComment(projectId);
+  const deleteComment = useDeleteComment(projectId);
+  const fileCount = useFiles(projectId).data?.length;
 
   const project = projectQuery.data;
   const allTasks = tasksQuery.data ?? [];
@@ -50,12 +61,25 @@ export function ProjectDetail() {
     [allTasks, mineOnly, me.id],
   );
 
+  const comments = commentsQuery.data ?? [];
+  const projectComments = useMemo(() => comments.filter((c) => !c.task_id), [comments]);
+  const commentCounts = useMemo(() => {
+    const counts = new Map();
+    for (const c of comments) if (c.task_id) counts.set(c.task_id, (counts.get(c.task_id) ?? 0) + 1);
+    return counts;
+  }, [comments]);
+  const commentHandlers = (taskId = null) => ({
+    onPost: (body) => saveComment.mutateAsync({ body, taskId }),
+    onEdit: (id, body) => saveComment.mutateAsync({ id, body }),
+    onDelete: (id) => deleteComment.mutateAsync(id),
+  });
+
   const setParam = (key, value) =>
     setParams((p) => {
       const next = new URLSearchParams(p);
       if (value) next.set(key, value); else next.delete(key);
       return next;
-    }, { replace: key === "view" });
+    }, { replace: key === "view" || key === "tab" });
 
   const updateProject = (fields) => saveProject.mutate({ id: project.id, ...fields });
   const updateTask = (id, fields) => saveTask.mutate({ id, ...fields });
@@ -145,39 +169,83 @@ export function ProjectDetail() {
         )}
       </Card>
 
-      {/* ── tasks ── */}
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto text-base font-semibold">
-          Tasks <span className="text-sm font-normal text-muted">{allTasks.length}</span>
-        </h2>
-        <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted">
-          <input type="checkbox" checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} className="accent-[var(--accent)]" />
-          Only mine
-        </label>
-        <ViewSwitcher views={TASK_VIEWS} value={view} onChange={(v) => setParam("view", v === "list" ? "" : v)} />
-        <Button size="sm" onClick={() => setParam("task", "new")}><PlusIcon className="size-4" />Add task</Button>
+      {/* ── tabs ── */}
+      <div role="tablist" aria-label="Project sections" className="-mx-4 mb-4 flex gap-1 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0">
+        {[
+          ["tasks", "Tasks", allTasks.length],
+          ["discussion", "Discussion", projectComments.length],
+          ["files", "Files", fileCount],
+          ["activity", "Activity"],
+        ].map(([id, label, count]) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setParam("tab", id === "tasks" ? "" : id)}
+            className={`-mb-px shrink-0 border-b-2 px-3 py-2 font-medium transition ${
+              tab === id ? "border-accent text-ink" : "border-transparent text-muted hover:text-ink"
+            }`}
+          >
+            {label}
+            {count > 0 && <span className="ml-1.5 rounded-full bg-surface-2 px-1.5 py-0.5 text-xs text-muted">{count}</span>}
+          </button>
+        ))}
       </div>
 
-      {tasksQuery.isPending ? (
-        <div className="flex justify-center py-10 text-muted"><Spinner /></div>
-      ) : tasksQuery.error ? (
-        <ErrorText error={tasksQuery.error} />
-      ) : view === "board" ? (
-        <Kanban
-          columns={TASK_STATUSES}
-          items={tasks}
-          onMove={(t, status) => updateTask(t.id, { status })}
-          renderCard={(t) => <TaskCard task={t} assignee={memberById.get(t.assignee_id)} onOpen={() => setParam("task", t.id)} />}
-          footer={(col) => <QuickAdd bordered={false} onAdd={(title) => createTask({ title, status: col.id })} placeholder="Add" />}
-        />
-      ) : (
-        <TaskList
-          tasks={tasks}
-          members={members}
-          onUpdate={updateTask}
-          onCreate={createTask}
-          onOpen={(id) => setParam("task", id)}
-        />
+      {tab === "discussion" && (
+        <div className="max-w-3xl">
+          <CommentThread
+            comments={projectComments}
+            members={members}
+            {...commentHandlers()}
+            placeholder="Share an update or ask the team…"
+            emptyText="No discussion yet. Comments on individual tasks appear on those tasks."
+          />
+        </div>
+      )}
+      {tab === "files" && <FilesPanel projectId={projectId} />}
+      {tab === "activity" && (
+        <div className="max-w-3xl">
+          <ActivityPanel projectId={projectId} members={members} tasks={allTasks} onOpenTask={(id) => setParam("task", id)} />
+        </div>
+      )}
+
+      {tab === "tasks" && (
+        <>
+          <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted">
+              <input type="checkbox" checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} className="accent-[var(--accent)]" />
+              Only mine
+            </label>
+            <ViewSwitcher views={TASK_VIEWS} value={view} onChange={(v) => setParam("view", v === "list" ? "" : v)} />
+            <Button size="sm" onClick={() => setParam("task", "new")}><PlusIcon className="size-4" />Add task</Button>
+          </div>
+    
+          {tasksQuery.isPending ? (
+            <div className="flex justify-center py-10 text-muted"><Spinner /></div>
+          ) : tasksQuery.error ? (
+            <ErrorText error={tasksQuery.error} />
+          ) : view === "board" ? (
+            <Kanban
+              columns={TASK_STATUSES}
+              items={tasks}
+              onMove={(t, status) => updateTask(t.id, { status })}
+              renderCard={(t) => (
+                <TaskCard task={t} assignee={memberById.get(t.assignee_id)} comments={commentCounts.get(t.id)} onOpen={() => setParam("task", t.id)} />
+              )}
+              footer={(col) => <QuickAdd bordered={false} onAdd={(title) => createTask({ title, status: col.id })} placeholder="Add" />}
+            />
+          ) : (
+            <TaskList
+              tasks={tasks}
+              members={members}
+              onUpdate={updateTask}
+              onCreate={createTask}
+              onOpen={(id) => setParam("task", id)}
+              commentCounts={commentCounts}
+            />
+          )}
+        </>
       )}
 
       <TaskDialog
@@ -189,6 +257,8 @@ export function ProjectDetail() {
         onDelete={(id) => deleteTask.mutateAsync(id)}
         saving={saveTask.isPending}
         deleting={deleteTask.isPending}
+        comments={openTask ? comments.filter((c) => c.task_id === openTask.id) : []}
+        commentHandlers={openTask ? commentHandlers(openTask.id) : null}
       />
 
       <ProjectForm open={editing} onClose={() => setEditing(false)} project={project} />
@@ -215,7 +285,7 @@ function Meta({ label, children }) {
   );
 }
 
-function TaskCard({ task: t, assignee, onOpen }) {
+function TaskCard({ task: t, assignee, comments, onOpen }) {
   const done = t.status === "done";
   const due = dueInfo(t.due_date, done);
   const priority = byId(PRIORITIES, t.priority);
@@ -227,6 +297,11 @@ function TaskCard({ task: t, assignee, onOpen }) {
           <span className="size-2 rounded-full" style={{ background: priority.color }} />{priority.label}
         </span>
         <span className="ml-auto flex items-center gap-2">
+          {comments > 0 && (
+            <span className="inline-flex items-center gap-0.5 text-muted" title={`${comments} comments`}>
+              <MessageIcon className="size-3.5" />{comments}
+            </span>
+          )}
           {due && <span className={dueToneClass[due.tone]}>{due.text}</span>}
           {assignee && <Avatar name={assignee.name} src={assignee.avatar_url} size={22} />}
         </span>

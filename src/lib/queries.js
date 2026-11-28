@@ -10,7 +10,13 @@ export const keys = {
   clients: ["clients"],
   projects: ["projects"],
   tasks: (projectId) => ["tasks", projectId],
+  comments: (projectId) => ["comments", projectId],
+  files: (projectId) => ["files", projectId],
+  activity: (projectId) => ["activity", projectId],
 };
+
+export const FILES_BUCKET = "project-files";
+export const MAX_FILE_MB = 50; // Supabase's default per-file limit
 
 // ── reads ────────────────────────────────────────────────────────────────────
 
@@ -89,7 +95,10 @@ export function useSaveProject() {
       return { rollback: optimisticPatch(queryClient, keys.projects, id, fields) };
     },
     onError: (_err, _vars, ctx) => ctx?.rollback?.(),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.projects }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: keys.projects });
+      queryClient.invalidateQueries({ queryKey: ["activity"] }); // written by a trigger
+    },
   });
 }
 
@@ -130,6 +139,7 @@ export function useSaveTask(projectId) {
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: key });
       queryClient.invalidateQueries({ queryKey: keys.projects }); // progress counts
+      queryClient.invalidateQueries({ queryKey: keys.activity(projectId) });
     },
   });
 }
@@ -143,6 +153,157 @@ export function useDeleteTask(projectId) {
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: key });
       queryClient.invalidateQueries({ queryKey: keys.projects });
+    },
+  });
+}
+
+// ── comments ─────────────────────────────────────────────────────────────────
+
+/** Every comment on a project, oldest first: project-level ones and those on its tasks. */
+export function useComments(projectId) {
+  return useQuery({
+    queryKey: keys.comments(projectId),
+    enabled: Boolean(projectId),
+    refetchInterval: 30_000, // teammates' new comments appear without a refresh
+    queryFn: () =>
+      unwrap(supabase.from("comments").select("*").eq("project_id", projectId).order("created_at")),
+  });
+}
+
+export function useSaveComment(projectId) {
+  const queryClient = useQueryClient();
+  const { me, workspace } = useAuth();
+  const key = keys.comments(projectId);
+  return useMutation({
+    mutationFn: ({ id, body, taskId = null }) =>
+      id
+        ? unwrap(supabase.from("comments").update({ body }).eq("id", id).select().single())
+        : unwrap(
+            supabase.from("comments")
+              .insert({ body, task_id: taskId, project_id: projectId, workspace_id: workspace.id, author_id: me.id })
+              .select().single(),
+          ),
+    onSuccess: (row, { id }) =>
+      queryClient.setQueryData(key, (rows = []) => (id ? rows.map((c) => (c.id === id ? row : c)) : [...rows, row])),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: key });
+      queryClient.invalidateQueries({ queryKey: keys.activity(projectId) });
+    },
+  });
+}
+
+export function useDeleteComment(projectId) {
+  const queryClient = useQueryClient();
+  const key = keys.comments(projectId);
+  return useMutation({
+    mutationFn: (id) => unwrap(supabase.from("comments").delete().eq("id", id)),
+    onSuccess: (_data, id) => queryClient.setQueryData(key, (rows) => rows?.filter((c) => c.id !== id)),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+  });
+}
+
+// ── activity ─────────────────────────────────────────────────────────────────
+
+export function useActivity(projectId) {
+  return useQuery({
+    queryKey: keys.activity(projectId),
+    enabled: Boolean(projectId),
+    refetchInterval: 60_000,
+    queryFn: () =>
+      unwrap(
+        supabase.from("activity").select("*").eq("project_id", projectId)
+          .order("created_at", { ascending: false }).limit(200),
+      ),
+  });
+}
+
+// ── files: Supabase Storage at <workspace_id>/<project_id>/<timestamp>-<name> ─
+
+const storage = () => supabase.storage.from(FILES_BUCKET);
+
+/** The name a file was uploaded with (the stored name has a timestamp prefix). */
+export const displayName = (storedName) => storedName.replace(/^\d+-/, "");
+
+export function useFiles(projectId) {
+  const { workspace } = useAuth();
+  return useQuery({
+    queryKey: keys.files(projectId),
+    enabled: Boolean(projectId),
+    queryFn: async () => {
+      const folder = `${workspace.id}/${projectId}`;
+      const items = await unwrap(storage().list(folder, { limit: 1000, sortBy: { column: "created_at", order: "desc" } }));
+      return items
+        .filter((f) => f.id && f.name !== ".emptyFolderPlaceholder")
+        .map((f) => ({
+          path: `${folder}/${f.name}`,
+          name: displayName(f.name),
+          size: f.metadata?.size ?? 0,
+          type: f.metadata?.mimetype ?? "",
+          createdAt: f.created_at,
+        }));
+    },
+  });
+}
+
+// Activity logging is best-effort: if its migration isn't applied yet, files still work.
+async function logFileActivity(projectId, kind, name) {
+  const { error } = await supabase.rpc("log_file_activity", { p_project: projectId, p_kind: kind, p_name: name });
+  if (error) console.warn("File activity not logged:", error.message);
+}
+
+export function useUploadFile(projectId) {
+  const queryClient = useQueryClient();
+  const { workspace } = useAuth();
+  return useMutation({
+    mutationFn: async (file) => {
+      if (file.size > MAX_FILE_MB * 1024 * 1024) throw new Error(`"${file.name}" is larger than ${MAX_FILE_MB} MB.`);
+      // Storage keys reject some characters; keep the name readable otherwise.
+      const safe = file.name.replace(/[^\w.\- ()]+/g, "_");
+      const path = `${workspace.id}/${projectId}/${Date.now()}-${safe}`;
+      await unwrap(storage().upload(path, file, { contentType: file.type || undefined }));
+      await logFileActivity(projectId, "file_uploaded", safe);
+      return path;
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: keys.files(projectId) });
+      queryClient.invalidateQueries({ queryKey: keys.activity(projectId) });
+    },
+  });
+}
+
+export function useDeleteFile(projectId) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (file) => {
+      await unwrap(storage().remove([file.path]));
+      await logFileActivity(projectId, "file_deleted", file.name);
+    },
+    onSuccess: (_data, file) =>
+      queryClient.setQueryData(keys.files(projectId), (rows) => rows?.filter((f) => f.path !== file.path)),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: keys.files(projectId) });
+      queryClient.invalidateQueries({ queryKey: keys.activity(projectId) });
+    },
+  });
+}
+
+/** Short-lived signed link that downloads with the original name. */
+export async function fileDownloadUrl(file) {
+  const { data, error } = await storage().createSignedUrl(file.path, 300, { download: file.name });
+  if (error) throw error;
+  return data.signedUrl;
+}
+
+/** Signed preview links for image files, refetched well before they expire. */
+export function useImagePreviews(projectId, files) {
+  const images = (files ?? []).filter((f) => f.type.startsWith("image/"));
+  return useQuery({
+    queryKey: ["file-previews", projectId, images.map((f) => f.path).join("|")],
+    enabled: images.length > 0,
+    staleTime: 50 * 60_000,
+    queryFn: async () => {
+      const data = await unwrap(storage().createSignedUrls(images.map((f) => f.path), 3600));
+      return Object.fromEntries(data.filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
     },
   });
 }

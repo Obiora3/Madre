@@ -25,7 +25,7 @@ src/
   pages/                One file per screen
   lib/                  supabase client, theme
 api/notify.js           Email (Resend) + WhatsApp (Meta) delivery
-supabase/migrations/    v2 schema (single migration)
+supabase/migrations/    v2 schema, then small follow-up migrations
 ```
 
 ## Data model
@@ -48,7 +48,7 @@ Row-level security limits every member to their own workspace.
 
 v2 has its own Supabase project (**Madre V2**), separate from the live v1 project (**Madre**).
 
-1. Apply the schema: paste `supabase/migrations/20261107000000_v2_schema.sql` into the SQL editor and run it.
+1. Apply the migrations in `supabase/migrations/`, oldest first: paste each into the SQL editor and run it.
 2. Optionally load demo data: paste `supabase/seed.sql` and run it (see below).
 3. In Supabase → Authentication → URL configuration, set the Site URL to your app URL (used by
    confirmation and password-reset emails).

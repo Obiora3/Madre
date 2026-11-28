@@ -198,8 +198,8 @@ select workspace_id, project_id, id, assignee_id, 'task_status',
 from public.tasks
 where workspace_id = '20000000-0000-4000-8000-000000000001' and status in ('review', 'blocked', 'done');
 
-insert into public.activity (workspace_id, project_id, task_id, actor_id, kind, summary, created_at)
-select workspace_id, project_id, task_id, author_id, 'comment', 'commented', created_at
+insert into public.activity (workspace_id, project_id, task_id, actor_id, kind, summary, meta, created_at)
+select workspace_id, project_id, task_id, author_id, 'comment', 'commented', jsonb_build_object('comment_id', id), created_at
 from public.comments where workspace_id = '20000000-0000-4000-8000-000000000001';
 
 -- ── restore triggers ─────────────────────────────────────────────────────────

@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { DateButton, MemberSelect, PillSelect } from "../../components/controls.jsx";
 import { Avatar } from "../../components/ui.jsx";
-import { CheckIcon, ChevronRightIcon, PlusIcon } from "../../components/icons.jsx";
+import { CheckIcon, ChevronRightIcon, MessageIcon, PlusIcon } from "../../components/icons.jsx";
 import { PRIORITIES, TASK_STATUSES, byId } from "../../lib/constants.js";
 import { dueInfo, dueToneClass } from "../../lib/format.js";
 
 const cols = "md:grid-cols-[28px_minmax(0,1fr)_44px_120px_100px_128px]";
 
 /** Tasks grouped by status, editable in place. Every status group is shown so tasks can be added to any. */
-export function TaskList({ tasks, members, onUpdate, onCreate, onOpen }) {
+export function TaskList({ tasks, members, onUpdate, onCreate, onOpen, commentCounts = new Map() }) {
   const [collapsed, setCollapsed] = useState({ done: true });
   const memberById = new Map(members.map((m) => [m.id, m]));
 
@@ -44,7 +44,7 @@ export function TaskList({ tasks, members, onUpdate, onCreate, onOpen }) {
                 )}
                 <ul className="divide-y divide-line">
                   {rows.map((t) => (
-                    <TaskRow key={t.id} task={t} members={members} assignee={memberById.get(t.assignee_id)} onUpdate={onUpdate} onOpen={onOpen} />
+                    <TaskRow key={t.id} task={t} members={members} assignee={memberById.get(t.assignee_id)} comments={commentCounts.get(t.id)} onUpdate={onUpdate} onOpen={onOpen} />
                   ))}
                 </ul>
                 <QuickAdd onAdd={(title) => onCreate({ title, status: status.id })} bordered={rows.length > 0} />
@@ -74,7 +74,7 @@ function DoneCheckbox({ task, onUpdate }) {
   );
 }
 
-function TaskRow({ task: t, members, assignee, onUpdate, onOpen }) {
+function TaskRow({ task: t, members, assignee, comments, onUpdate, onOpen }) {
   const done = t.status === "done";
   const due = dueInfo(t.due_date, done);
   const priority = byId(PRIORITIES, t.priority);
@@ -82,7 +82,14 @@ function TaskRow({ task: t, members, assignee, onUpdate, onOpen }) {
     <li className={`grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-2 hover:bg-surface-2/60 md:py-1.5 ${cols}`}>
       <DoneCheckbox task={t} onUpdate={onUpdate} />
       <button onClick={() => onOpen(t.id)} className="min-w-0 py-1 text-left">
-        <span className={`block truncate ${done ? "text-muted line-through" : "font-medium hover:text-accent"}`}>{t.title}</span>
+        <span className="flex min-w-0 items-center gap-2">
+          <span className={`truncate ${done ? "text-muted line-through" : "font-medium hover:text-accent"}`}>{t.title}</span>
+          {comments > 0 && (
+            <span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted" title={`${comments} comments`}>
+              <MessageIcon className="size-3.5" />{comments}
+            </span>
+          )}
+        </span>
         {/* phone: secondary line instead of columns */}
         <span className="mt-0.5 flex items-center gap-3 text-xs md:hidden">
           <span className="inline-flex items-center gap-1.5 text-muted">
