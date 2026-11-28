@@ -4,6 +4,11 @@ Project management for an agency team: projects, tasks, clients, project reports
 and email/WhatsApp alerts. Vite + React + Supabase, deployed on Vercel.
 
 > v2 is a rebuild on the `v2` branch. The previous app stays on `main` until v2 replaces it.
+>
+> **V3 (in progress, `v3` branch)** gives Madre the exact look and behaviour of the Pane sample
+> (`Madre V3/pane/index.html`), phase by phase. Phase 1 — glass re-skin — ports the sample's stylesheet
+> (`src/styles/pane.css`), shell, island and Settings. Apply `supabase/migrations/20261129000000_v3_appearance.sql`
+> so appearance settings follow each member across devices (until then they are kept per browser).
 
 ## Stack
 

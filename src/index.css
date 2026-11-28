@@ -1,37 +1,66 @@
 @import "tailwindcss";
+@import "./styles/pane.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Semantic colour tokens. Components use these (bg-surface, text-muted, …)
-   so light/dark switching never needs per-component dark: variants. */
+/* Design tokens, ported from the Pane sample (Madre V3 is built to match it exactly).
+   Light is the base; .dark on <html> switches to the dark values. --accent is set at runtime
+   from the member's appearance settings (src/lib/appearance.js).
+   The v2 names (canvas, surface, line, ink…) are kept as aliases so pages not yet rebuilt
+   pick up the sample's palette through Tailwind classes like bg-surface and text-muted. */
 :root {
-  --canvas: #f6f6f9;
-  --surface: #ffffff;
-  --surface-2: #f1f1f6;
-  --line: #e4e4ec;
-  --ink: #1b1b2b;
-  --muted: #6b6b80;
-  --faint: #9a9aae;
-  --accent: #4f46e5;
+  --accent: #3b82f6;
+  --accent-soft: color-mix(in srgb, var(--accent) 22%, transparent);
+  --radius: 22px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --pink: #f43f5e; --green: #22c55e; --cyan: #22d3ee; --orange: #f59e0b; --red: #ef4444; --purple: #8b5cf6;
+
+  --bg: #e8eaee;
+  --text: #15171a;
+  --text-2: #2d3137;
+  --muted: #6b717b;
+  --faint: #a1a6ae;
+  --glass: rgba(255, 255, 255, .62);
+  --glass-clear: rgba(255, 255, 255, .38);
+  --solid: #ffffff;
+  --card: rgba(255, 255, 255, .55);
+  --card-2: rgba(0, 0, 0, .045);
+  --border: rgba(0, 0, 0, .07);
+  --border-2: rgba(0, 0, 0, .12);
+  --hl: rgba(0, 0, 0, .05);
+  --shadow: 0 10px 40px rgba(30, 40, 60, .12);
+  --wall-veil: rgba(240, 242, 246, .72);
+  --island: #0a0a0a;
+
+  /* v2 aliases */
+  --canvas: var(--bg);
+  --surface: var(--solid);
+  --surface-2: var(--card-2);
+  --line: var(--border);
+  --ink: var(--text);
   --accent-ink: #ffffff;
-  --accent-soft: #eef0ff;
-  --brand: #1e2a78;
+  --brand: var(--text);
   --danger: #dc2626;
   color-scheme: light;
 }
 
 .dark {
-  --canvas: #0e0f17;
-  --surface: #161722;
-  --surface-2: #1d1e2b;
-  --line: #2a2b3a;
-  --ink: #ececf4;
-  --muted: #9a9ab0;
-  --faint: #6a6a80;
-  --accent: #7c74ff;
-  --accent-ink: #ffffff;
-  --accent-soft: #24234a;
-  --brand: #c7cbff;
+  --bg: #1c1e20;
+  --text: #f3f4f6;
+  --text-2: #c9ccd2;
+  --muted: #8a8f98;
+  --faint: #5d626b;
+  --glass: rgba(34, 36, 41, .62);
+  --glass-clear: rgba(34, 36, 41, .34);
+  --solid: #24262b;
+  --card: rgba(255, 255, 255, .035);
+  --card-2: rgba(255, 255, 255, .06);
+  --border: rgba(255, 255, 255, .08);
+  --border-2: rgba(255, 255, 255, .14);
+  --hl: rgba(255, 255, 255, .07);
+  --shadow: 0 10px 40px rgba(0, 0, 0, .35);
+  --wall-veil: rgba(20, 21, 23, 0);
+  --island: #050505;
   --danger: #f87171;
   color-scheme: dark;
 }
@@ -56,8 +85,12 @@
   html, body, #root { height: 100%; }
   body {
     @apply bg-canvas text-ink font-sans text-sm antialiased;
+    overflow-x: hidden;
   }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-accent;
   }
+  ::selection { background: var(--accent-soft); }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--hl); border-radius: 10px; border: 2px solid transparent; background-clip: padding-box; }
 }

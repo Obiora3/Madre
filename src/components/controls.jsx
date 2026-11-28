@@ -215,25 +215,26 @@ export function Modal({ open, onClose, title, children, footer, size = "md" }) {
 
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4" style={{ animation: "fade .2s" }}>
+      <div className="absolute inset-0 bg-black/35 backdrop-blur-[4px]" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        style={{ animation: "rise .3s cubic-bezier(.3,1.3,.5,1)" }}
         className={cx(
-          "relative flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-surface shadow-2xl sm:rounded-2xl",
+          "glass relative flex max-h-[92vh] w-full flex-col rounded-t-[26px] sm:rounded-[26px]",
           size === "lg" ? "sm:max-w-2xl" : "sm:max-w-lg",
         )}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
-          <h2 className="font-semibold">{title}</h2>
-          <button onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-ink">
+        <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-3">
+          <h2 className="text-lg font-semibold">{title}</h2>
+          <button onClick={onClose} aria-label="Close" className="act-btn">
             <CloseIcon />
           </button>
         </div>
-        <div className="overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
+        <div className="overflow-y-auto px-5 pb-4">{children}</div>
+        {footer && <div className="flex flex-wrap items-center justify-end gap-2 px-5 pt-1 pb-5">{footer}</div>}
       </div>
     </div>,
     document.body,
@@ -261,19 +262,16 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, children, confi
 /** Small icon-button tab switcher, e.g. Table / Board / Timeline. */
 export function ViewSwitcher({ views, value, onChange }) {
   return (
-    <div role="tablist" className="inline-flex rounded-lg border border-line bg-surface p-0.5">
+    <div role="tablist" className="seg">
       {views.map(({ id, label, icon: Icon }) => (
         <button
           key={id}
           role="tab"
           aria-selected={value === id}
           onClick={() => onChange(id)}
-          className={cx(
-            "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium",
-            value === id ? "bg-accent-soft text-accent" : "text-muted hover:text-ink",
-          )}
+          className={value === id ? "on" : ""}
         >
-          <Icon className="size-4" />
+          <Icon className="ic sm" />
           <span className="hidden sm:inline">{label}</span>
         </button>
       ))}

@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { Button, EmptyState, ErrorText, Input, PageHeader, Select, Spinner } from "../../components/ui.jsx";
 import { ViewSwitcher } from "../../components/controls.jsx";
-import { BoardIcon, PlusIcon, SearchIcon, TableIcon, TimelineIcon } from "../../components/icons.jsx";
+import { BoardIcon, BriefcaseIcon, PlusIcon, SearchIcon, TableIcon, TimelineIcon } from "../../components/icons.jsx";
 import { useClients, useLookup, useMembers, useProjects, useSaveProject } from "../../lib/queries.js";
 import { ProjectForm } from "./ProjectForm.jsx";
 import { ProjectTable } from "./ProjectTable.jsx";
@@ -51,6 +51,11 @@ export function Projects() {
       .filter((p) => !q || p.title.toLowerCase().includes(q) || p.client?.name.toLowerCase().includes(q));
   }, [projectsQuery.data, clients, members, ownerFilter, search]);
 
+  // The + in the top action pill links here with ?new=1.
+  useEffect(() => {
+    if (params.get("new")) { setCreating(true); setParam("new", ""); }
+  }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const update = (id, fields) => save.mutate({ id, ...fields });
   const hasAny = (projectsQuery.data?.length ?? 0) > 0;
 
@@ -59,7 +64,12 @@ export function Projects() {
       <PageHeader
         title="Projects"
         subtitle={projectsQuery.data ? `${projectsQuery.data.length} projects` : undefined}
-        actions={<Button onClick={() => setCreating(true)}><PlusIcon className="size-4" />New project</Button>}
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => navigate("/clients")}><BriefcaseIcon className="ic sm" />Clients</Button>
+            <Button onClick={() => setCreating(true)}><PlusIcon className="ic sm" />New project</Button>
+          </>
+        }
       />
 
       {hasAny && (

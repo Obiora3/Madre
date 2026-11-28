@@ -2,13 +2,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { isSupabaseConfigured } from "./lib/supabase.js";
-import { applyInitialTheme } from "./lib/theme.js";
+import { applyAppearance } from "./lib/appearance.js";
 import { AuthProvider } from "./auth/AuthProvider.jsx";
 import { App } from "./App.jsx";
 import { Toaster, toast } from "./components/toast.jsx";
 import "./index.css";
 
-applyInitialTheme();
+applyAppearance(); // theme, accent, wallpaper and glass before React renders (no flash)
 
 const queryClient = new QueryClient({
   // Every failed save surfaces the same way; optimistic changes are rolled back by the hook.
