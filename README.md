@@ -41,32 +41,31 @@ supabase/migrations/    v2 schema (single migration)
 | `activity` | Written by database triggers on task/project/comment changes. Feeds reports and Home. |
 | `notifications_sent` | Server-side log so each alert is sent once. |
 
-Tables are in the `v2` schema. Project files live in the private `v2-project-files` storage bucket under `<workspace_id>/<project_id>/`.
+Project files live in the private `project-files` storage bucket under `<workspace_id>/<project_id>/`.
 Row-level security limits every member to their own workspace.
 
 ## Setting up
 
-v2 shares the v1 Supabase project. All its tables, functions and its storage bucket live in a separate
-`v2` Postgres schema, so v1's tables in `public` are untouched. Sign-in accounts (`auth.users`) are shared:
-anyone with a v1 login can sign in to v2, and their v2 member row is created on first sign-in
-(`v2.ensure_member()`), not by a trigger on `auth.users` (v1 already has one there).
+v2 has its own Supabase project (**Madre V2**), separate from the live v1 project (**Madre**).
 
-1. Apply the schema: `supabase/migrations/20261107000000_v2_schema.sql` (SQL editor, or
-   `npx supabase db query --linked -f <file>`).
-2. In Supabase → **Settings → API → Exposed schemas**, add `v2`. Without it the API answers
-   `Invalid schema: v2`.
-3. Copy `.env.example` to `.env.local` and fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-4. `npm install` then `npm run dev`.
+1. Apply the schema: paste `supabase/migrations/20261107000000_v2_schema.sql` into the SQL editor and run it.
+2. Optionally load demo data: paste `supabase/seed.sql` and run it (see below).
+3. In Supabase → Authentication → URL configuration, set the Site URL to your app URL (used by
+   confirmation and password-reset emails).
+4. Copy `.env.example` to `.env.local` and fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`
+   from Madre V2 (Settings → API Keys).
+5. `npm install` then `npm run dev`.
 
-The first person to create a workspace becomes its admin. Everyone else chooses **Join a team** and
-enters the code shown in Settings.
+A member row is created on a user's first sign-in (`ensure_member()`), so accounts copied over from v1
+work too. The first person to create a workspace becomes its admin. Everyone else chooses
+**Join a team** and enters the code shown in Settings.
 
 ## Demo data
 
-`supabase/seed.sql` creates a demo workspace in `v2` (join code `DEMO2026`) with 5 team members, 4 clients,
+`supabase/seed.sql` creates a demo workspace (join code `DEMO2026`) with 5 team members, 4 clients,
 6 projects, 29 tasks, comments and activity history. Due dates are relative to the day it runs, so there are
 always overdue, due-today and blocked tasks to test with. Paste it into the Supabase SQL editor to load it;
-re-running it resets the demo. The demo accounts also exist in the shared sign-in, but have no v1 agency, so they see no v1 data.
+re-running it resets the demo.
 
 Every demo user's password is `MadreDemo2026!`. Sign in as `ada@example.com` (admin), or as
 `tunde@`, `chioma@`, `ifeanyi@` or `zainab@example.com` (members).

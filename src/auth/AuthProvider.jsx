@@ -25,7 +25,7 @@ export function AuthProvider({ children }) {
     queryKey: ["me", userId],
     enabled: Boolean(userId),
     queryFn: async () => {
-      // Creates the member row on first sign-in (accounts are shared with v1).
+      // Creates the member row on first sign-in (including accounts copied from v1).
       await unwrap(supabase.rpc("ensure_member"));
       return unwrap(supabase.from("members").select("*, workspace:workspaces(*)").eq("id", userId).single());
     },
