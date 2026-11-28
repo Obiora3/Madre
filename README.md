@@ -24,7 +24,9 @@ src/
   components/icons.jsx  Inline SVG icons
   pages/                One file per screen
   lib/                  supabase client, theme
-api/notify.js           Email (Resend) + WhatsApp (Meta) delivery
+api/alerts.js           Instant alerts: task assigned, task blocked
+api/cron/daily-reminders.js  Morning summary email + WhatsApp for overdue / due today
+api/_lib/               Shared server code: delivery, message content, exactly-once bookkeeping
 supabase/migrations/    v2 schema, then small follow-up migrations
 ```
 
@@ -69,6 +71,28 @@ re-running it resets the demo.
 
 Every demo user's password is `MadreDemo2026!`. Sign in as `ada@example.com` (admin), or as
 `tunde@`, `chioma@`, `ifeanyi@` or `zainab@example.com` (members).
+
+## Alerts (email + WhatsApp)
+
+| Alert | When | To | Channels |
+|---|---|---|---|
+| Task assigned | As soon as someone assigns a task (not to themselves) | Assignee | Email, WhatsApp |
+| Task blocked | As soon as a task is marked Blocked | Project owner | Email, WhatsApp |
+| Daily summary | Every morning at 07:00 Lagos time (Vercel Cron, `vercel.json`) | Anyone with overdue / due today / due tomorrow tasks, or blocked tasks in projects they own | Email |
+| Overdue, due today | Same morning run, max 3 per person, most urgent first | Assignee | WhatsApp |
+
+- Each member chooses email and/or WhatsApp and their number (Settings, step 6). Defaults: email on, WhatsApp off.
+- Every alert is written to `notifications_sent` *before* it is sent, guarded by a unique key, so retries
+  and repeated cron runs never send twice. A failed send removes its record so the next run retries.
+- Overdue WhatsApp messages go out once per due date, not every day.
+- Projects that are on hold or done don't generate reminders.
+- Addresses on reserved test domains (`example.com`, `.test`, …) are never emailed, which keeps the demo data safe.
+- Set `ALERTS_DRY_RUN=true` to see who would be alerted without sending or recording anything.
+
+Server settings (`.env.local` locally, Vercel → Settings → Environment Variables in production):
+`SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `ALERTS_APP_URL`, plus the Resend and WhatsApp keys. See `.env.example`.
+
+To run the morning job by hand: `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:5174/api/cron/daily-reminders`.
 
 ## Scripts
 

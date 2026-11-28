@@ -1,7 +1,8 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import notifyHandler from "./api/notify.js";
+import alertsHandler from "./api/alerts.js";
+import dailyRemindersHandler from "./api/cron/daily-reminders.js";
 
 function createJsonResponse(res) {
   return {
@@ -13,7 +14,7 @@ function createJsonResponse(res) {
       return this;
     },
     json(payload) {
-      res.setHeader("Content-Type", "application/json");
+      if (!res.getHeader("Content-Type")) res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify(payload));
     }
   };
@@ -42,7 +43,8 @@ function localApiPlugin() {
     name: "madre-local-api",
     configureServer(server) {
       const handlers = {
-        "/api/notify": notifyHandler,
+        "/api/alerts": alertsHandler,
+        "/api/cron/daily-reminders": dailyRemindersHandler,
       };
 
       Object.entries(handlers).forEach(([path, handler]) => server.middlewares.use(path, async (req, res) => {
@@ -50,9 +52,10 @@ function localApiPlugin() {
           req.body = await parseJsonBody(req);
           await handler(req, createJsonResponse(res));
         } catch (error) {
-          res.statusCode = 400;
+          console.error(error);
+          res.statusCode = 500;
           res.setHeader("Content-Type", "application/json");
-          res.end(JSON.stringify({ error: "Invalid JSON request body." }));
+          res.end(JSON.stringify({ error: error.message }));
         }
       }));
     }

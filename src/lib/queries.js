@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase, unwrap } from "./supabase.js";
 import { useAuth } from "../auth/AuthProvider.jsx";
+import { alertsForTaskSave } from "./alerts.js";
 
 export const keys = {
   members: ["members"],
@@ -130,10 +131,12 @@ export function useSaveTask(projectId) {
     onMutate: async ({ id, ...fields }) => {
       if (!id) return {};
       await queryClient.cancelQueries({ queryKey: key });
-      return { rollback: optimisticPatch(queryClient, key, id, fields) };
+      const before = queryClient.getQueryData(key)?.find((t) => t.id === id);
+      return { before, rollback: optimisticPatch(queryClient, key, id, fields) };
     },
-    onSuccess: (row, { id }) => {
+    onSuccess: (row, { id }, ctx) => {
       if (!id) queryClient.setQueryData(key, (rows) => [...(rows ?? []), row]);
+      alertsForTaskSave(ctx?.before, row, me.id); // email/WhatsApp to the assignee or project owner
     },
     onError: (_err, _vars, ctx) => ctx?.rollback?.(),
     onSettled: () => {
