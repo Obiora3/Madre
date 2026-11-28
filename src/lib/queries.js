@@ -534,3 +534,46 @@ export function useDeleteAnyTask() {
     onSettled: () => invalidateTaskViews(queryClient),
   });
 }
+
+// ── V3 phase 3: capacity and team focus ──────────────────────────────────────
+
+export const DEFAULT_CAPACITY = 32;
+
+/** { memberId → weekly capacity in hours }. Empty (everyone 32h) until the phase-3 migration. */
+export function useCapacities() {
+  const { workspace } = useAuth();
+  return useQuery({
+    queryKey: ["capacities"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("members").select("id, capacity_hours").eq("workspace_id", workspace.id);
+      if (error) { if (/capacity_hours|does not exist|schema cache/i.test(error.message)) return {}; throw error; }
+      return Object.fromEntries(data.map((m) => [m.id, m.capacity_hours]));
+    },
+  });
+}
+
+export function useSetCapacity() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ memberId, hours }) => unwrap(supabase.rpc("set_member_capacity", { p_member: memberId, p_hours: hours })),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["capacities"] }),
+  });
+}
+
+/** Everyone's finished focus sessions since a moment (Insights). [] until the phase-2 migration. */
+export function useTeamFocus(sinceISO) {
+  return useQuery({
+    queryKey: ["team-focus", sinceISO],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("focus_sessions").select("member_id, focused_seconds, started_at")
+        .eq("status", "done").gte("started_at", sinceISO);
+      if (error) { if (/does not exist|schema cache/i.test(error.message)) return []; throw error; }
+      return data;
+    },
+  });
+}
+
+/** Open-task hours for a member: the sample's estimate (urgent 6h, high 5h, otherwise 3h). */
+export const workloadHours = (tasks, memberId) =>
+  tasks.filter((t) => t.assignee_id === memberId && t.status !== "done")
+    .reduce((sum, t) => sum + ({ urgent: 6, high: 5 }[t.priority] ?? 3), 0);

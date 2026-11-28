@@ -14,8 +14,8 @@ import { ProjectDetail } from "./pages/project/ProjectDetail.jsx";
 import { ProjectReport } from "./pages/project/ProjectReport.jsx";
 import { Team } from "./pages/Team.jsx";
 import { Tasks } from "./pages/Tasks.jsx";
-import { ComingSoon } from "./pages/ComingSoon.jsx";
-import { CalendarIcon, ChartIcon } from "./components/icons.jsx";
+import { Calendar } from "./pages/Calendar.jsx";
+import { Insights } from "./pages/Insights.jsx";
 
 const router = createBrowserRouter([
   {
@@ -23,23 +23,8 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <Home /> },
       { path: "tasks", element: <Tasks /> },
-      {
-        path: "calendar",
-        element: (
-          <ComingSoon title="Calendar" subtitle="Due dates and today's schedule" phase={3} icon={CalendarIcon}>
-            A month view of every due date, coloured by project, with the day's tasks and meetings beside it.
-          </ComingSoon>
-        ),
-      },
-      {
-        path: "insights",
-        element: (
-          <ComingSoon title="Insights" subtitle="How the team works" phase={3} icon={ChartIcon}>
-            Throughput, on-time rate, focus hours, work by project and workload across the whole agency. Project
-            reports are still on each project's Report button.
-          </ComingSoon>
-        ),
-      },
+      { path: "calendar", element: <Calendar /> },
+      { path: "insights", element: <Insights /> },
       { path: "team", element: <Team /> },
       { path: "projects", element: <Projects /> },
       { path: "projects/:projectId", element: <ProjectDetail /> },
