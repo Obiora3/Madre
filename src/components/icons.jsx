@@ -23,7 +23,7 @@ export const ChevronDownIcon = (p) => <Icon {...p}><path d="m6 9 6 6 6-6" /></Ic
 export const ChevronRightIcon = (p) => <Icon {...p}><path d="m9 6 6 6-6 6" /></Icon>;
 export const ArrowLeftIcon = (p) => <Icon {...p}><path d="M19 12H5M12 19l-7-7 7-7" /></Icon>;
 export const TableIcon = (p) => <Icon {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M3 15h18M9 10v10" /></Icon>;
-export const BoardIcon = (p) => <Icon {...p}><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="11" rx="1.5" /><rect x="17" y="4" width="4" height="7" rx="1.5" /></Icon>;
+export const BoardIcon = (p) => <Icon {...p}><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16M15 4v10" /></Icon>;
 export const TimelineIcon = (p) => <Icon {...p}><path d="M3 5h8M7 12h10M5 19h7" strokeWidth="3" /></Icon>;
 export const ListIcon = (p) => <Icon {...p}><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01" /></Icon>;
 export const TrashIcon = (p) => <Icon {...p}><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6" /></Icon>;

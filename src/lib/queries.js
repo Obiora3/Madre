@@ -301,6 +301,7 @@ export function useSaveComment(projectId) {
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: key });
       queryClient.invalidateQueries({ queryKey: keys.activity(projectId) });
+      queryClient.invalidateQueries({ queryKey: ["tasks", "all"] }); // comment counts on board cards
     },
   });
 }
@@ -311,7 +312,10 @@ export function useDeleteComment(projectId) {
   return useMutation({
     mutationFn: (id) => unwrap(supabase.from("comments").delete().eq("id", id)),
     onSuccess: (_data, id) => queryClient.setQueryData(key, (rows) => rows?.filter((c) => c.id !== id)),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: key });
+      queryClient.invalidateQueries({ queryKey: ["tasks", "all"] }); // comment counts on board cards
+    },
   });
 }
 

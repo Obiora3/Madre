@@ -213,7 +213,7 @@ function Rings({ rings, size = 150 }) {
         return (
           <g key={i}>
             <circle cx={c} cy={c} r={r} fill="none" stroke={rg.color} strokeOpacity=".18" strokeWidth={sw} />
-            <circle cx={c} cy={c} r={r} fill="none" stroke={rg.color} strokeWidth={sw} strokeLinecap="round" strokeDasharray={L} strokeDashoffset={entered ? L * (1 - p) : L} style={{ filter: `drop-shadow(0 0 6px ${rg.color}66)` }} />
+            <circle cx={c} cy={c} r={r} fill="none" stroke={rg.color} strokeWidth={sw} strokeLinecap="round" strokeDasharray={L} strokeDashoffset={entered ? L * (1 - p) : L} opacity={p > 0 ? 1 : 0} style={{ filter: `drop-shadow(0 0 6px ${rg.color}66)`, transition: "stroke-dashoffset 1s cubic-bezier(.3,.8,.3,1), opacity .2s" }} />
           </g>
         );
       })}

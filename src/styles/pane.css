@@ -171,7 +171,9 @@ body.reduce .glass { background: var(--solid); backdrop-filter: none; -webkit-ba
 .task-row { display: flex; align-items: center; gap: 12px; padding: 9px 2px; border-top: 1px solid var(--border); }
 .task-row:first-child { border-top: 0; }
 .task-row .tt { font-weight: 600; font-size: 13px; cursor: pointer; }
-.task-row .meta { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 11px; color: var(--muted); }
+.task-row .meta { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 11px; color: var(--muted); min-width: 0; }
+.task-row .meta > span:not(.tag) { white-space: nowrap; flex: none; }
+.task-row .meta .tag { min-width: 0; }
 .task-row.done .tt { text-decoration: line-through; color: var(--muted); }
 .task-row .grow { flex: 1; min-width: 0; }
 .chk {
@@ -237,7 +239,11 @@ body.reduce .glass { background: var(--solid); backdrop-filter: none; -webkit-ba
   background: var(--solid); box-shadow: 0 24px 60px rgba(0,0,0,.5), 0 0 0 1px var(--border-2), 0 0 40px var(--accent-soft);
 }
 body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
-.tcard .tags { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+/* One line of tags, as in the sample; long project/client names shorten with "…" and the badge never does. */
+.tcard .tags { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: nowrap; min-width: 0; }
+.tcard .tags .tag { min-width: 0; flex-shrink: 1; }
+.tcard .tags .tag + .tag { flex-shrink: 3; }
+.tcard .tags .prio { flex: none; }
 .tcard .tt { font-weight: 600; font-size: 13px; line-height: 1.35; display: flex; gap: 7px; align-items: flex-start; }
 .tcard .tt .ic { color: var(--accent); margin-top: 1px; }
 .tcard.done .tt { color: var(--text-2); }
