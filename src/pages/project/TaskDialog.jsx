@@ -1,0 +1,120 @@
+import { useEffect, useState } from "react";
+import { Button, Field, Input, Select, Textarea } from "../../components/ui.jsx";
+import { ConfirmDialog, Modal } from "../../components/controls.jsx";
+import { TrashIcon } from "../../components/icons.jsx";
+import { toast } from "../../components/toast.jsx";
+import { PRIORITIES, TASK_STATUSES } from "../../lib/constants.js";
+import { formatDate } from "../../lib/format.js";
+
+const blank = { title: "", description: "", assignee_id: "", status: "todo", priority: "medium", due_date: "" };
+
+/** Full task editor. `task` null + open = new task. Comments join this dialog in step 3. */
+export function TaskDialog({ open, task, members, onClose, onSave, onDelete, saving, deleting }) {
+  const [form, setForm] = useState(blank);
+  const [confirming, setConfirming] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setConfirming(false);
+    setForm(task ? Object.fromEntries(Object.keys(blank).map((k) => [k, task[k] ?? ""])) : blank);
+  }, [open, task]);
+
+  const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
+
+  async function submit(e) {
+    e.preventDefault();
+    const fields = {
+      ...form,
+      title: form.title.trim(),
+      description: form.description.trim() || null,
+      assignee_id: form.assignee_id || null,
+      due_date: form.due_date || null,
+    };
+    try {
+      await onSave(task ? { id: task.id, ...fields } : fields);
+      toast(task ? "Task updated" : "Task added");
+      onClose();
+    } catch {
+      // shown as a toast
+    }
+  }
+
+  async function remove() {
+    try {
+      await onDelete(task.id);
+      toast("Task deleted");
+      onClose();
+    } catch {
+      setConfirming(false);
+    }
+  }
+
+  return (
+    <>
+      <Modal
+        open={open && !confirming}
+        onClose={onClose}
+        title={task ? "Edit task" : "New task"}
+        footer={
+          <>
+            {task && (
+              <Button variant="ghost" onClick={() => setConfirming(true)} className="mr-auto text-danger hover:text-danger">
+                <TrashIcon className="size-4" />Delete
+              </Button>
+            )}
+            <Button variant="secondary" onClick={onClose}>Cancel</Button>
+            <Button type="submit" form="task-form" loading={saving}>{task ? "Save" : "Add task"}</Button>
+          </>
+        }
+      >
+        <form id="task-form" onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <Field label="Task">
+              <Input value={form.title} onChange={set("title")} required autoFocus={!task} placeholder="What needs doing?" />
+            </Field>
+          </div>
+          <Field label="Assignee">
+            <Select value={form.assignee_id} onChange={set("assignee_id")}>
+              <option value="">Unassigned</option>
+              {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </Select>
+          </Field>
+          <Field label="Due date">
+            <Input type="date" value={form.due_date} onChange={set("due_date")} />
+          </Field>
+          <Field label="Status">
+            <Select value={form.status} onChange={set("status")}>
+              {TASK_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </Select>
+          </Field>
+          <Field label="Priority">
+            <Select value={form.priority} onChange={set("priority")}>
+              {PRIORITIES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </Select>
+          </Field>
+          <div className="sm:col-span-2">
+            <Field label="Notes">
+              <Textarea value={form.description} onChange={set("description")} rows={4} placeholder="Details, links, acceptance criteria…" />
+            </Field>
+          </div>
+          {task && (
+            <p className="text-xs text-faint sm:col-span-2">
+              Created {formatDate(task.created_at, { year: true })}
+              {task.completed_at && ` · Completed ${formatDate(task.completed_at, { year: true })}`}
+            </p>
+          )}
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={open && confirming}
+        onClose={() => setConfirming(false)}
+        onConfirm={remove}
+        busy={deleting}
+        title="Delete task?"
+      >
+        “{task?.title}” will be permanently deleted.
+      </ConfirmDialog>
+    </>
+  );
+}

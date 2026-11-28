@@ -5,7 +5,9 @@ import { ErrorText, FullPageSpinner } from "./components/ui.jsx";
 import { ResetPassword, SignIn } from "./pages/SignIn.jsx";
 import { Onboarding } from "./pages/Onboarding.jsx";
 import { Settings } from "./pages/Settings.jsx";
-import { Clients, Home, NotFound, ProjectDetail, Projects } from "./pages/placeholders.jsx";
+import { Clients, Home, NotFound } from "./pages/placeholders.jsx";
+import { Projects } from "./pages/projects/Projects.jsx";
+import { ProjectDetail } from "./pages/project/ProjectDetail.jsx";
 
 const router = createBrowserRouter([
   {

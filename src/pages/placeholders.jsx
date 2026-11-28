@@ -15,24 +15,6 @@ export function Home() {
   );
 }
 
-export function Projects() {
-  return (
-    <>
-      <PageHeader title="Projects" />
-      <EmptyState title="Projects are coming next">The projects table and tasks are build step 2.</EmptyState>
-    </>
-  );
-}
-
-export function ProjectDetail() {
-  return (
-    <>
-      <PageHeader title="Project" />
-      <EmptyState title="Project page">Built in step 3.</EmptyState>
-    </>
-  );
-}
-
 export function Clients() {
   return (
     <>
