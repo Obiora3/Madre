@@ -50,6 +50,42 @@ const clip = (value, max = 1024) => {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 };
 
+// Template variables may not contain line breaks, tabs or runs of 4+ spaces (Meta rejects the send).
+const param = (value, max = 300) => clip(String(value ?? "").replace(/\s*\n+\s*/g, " ").replace(/[\t ]{2,}/g, " "), max);
+
+/**
+ * The detailed alert template (set WHATSAPP_DETAILED_TEMPLATE to its name once Meta approves it).
+ * Utility template, body:
+ *   Hi {{1}}, {{2}}
+ *
+ *   *Task:* {{3}}
+ *   *Project:* {{4}}
+ *   *Client:* {{5}}
+ *   *Due:* {{6}}
+ *   *Priority:* {{7}}
+ *   *Notes:* {{8}}
+ *
+ *   Tap Open in Madre to see the full details and reply.
+ * Footer: "Madre · project alerts". One URL button "Open in Madre", dynamic:
+ *   <NOTIFICATION_APP_URL>/{{1}}   e.g. https://madre.com.ng/{{1}}
+ * The button variable is the path after the domain, e.g. "projects/<id>?task=<id>".
+ */
+function detailedPayload(to, { params, link }) {
+  return {
+    messaging_product: "whatsapp",
+    to,
+    type: "template",
+    template: {
+      name: process.env.WHATSAPP_DETAILED_TEMPLATE,
+      language: { code: process.env.WHATSAPP_TEMPLATE_LANGUAGE || "en" },
+      components: [
+        { type: "body", parameters: params.map((p) => ({ type: "text", text: param(p) })) },
+        ...(link ? [{ type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: clip(link, 2000) }] }] : []),
+      ],
+    },
+  };
+}
+
 /**
  * Sends one task alert using the approved template. params = [label, task title, project, due],
  * matching a Utility template whose body is (Meta rejects bodies that start or end with a {{n}}):
@@ -61,7 +97,7 @@ const clip = (value, max = 1024) => {
  * messages must use an approved template; plain text only reaches numbers with
  * an open 24h conversation, so it is opt-in via WHATSAPP_ALLOW_TEXT.
  */
-export async function sendWhatsApp({ to, params, text }) {
+export async function sendWhatsApp({ to, params, text, detailed }) {
   const token = process.env.WHATSAPP_ACCESS_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const template = process.env.WHATSAPP_TEMPLATE_NAME;
@@ -71,7 +107,9 @@ export async function sendWhatsApp({ to, params, text }) {
   }
   if (isDryRun()) return { ok: true, dryRun: true };
 
-  const payload = template
+  const payload = process.env.WHATSAPP_DETAILED_TEMPLATE && detailed
+    ? detailedPayload(to, detailed)
+    : template
     ? {
         messaging_product: "whatsapp",
         to,
