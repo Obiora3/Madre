@@ -1,4 +1,4 @@
-// The Inbox panel: every open task assigned to you, grouped by when it's due, with a quick
+// The My tasks panel: every open task assigned to you, grouped by when it's due, with a quick
 // "Add a card" that drops a task into any project. Tick a card to finish it (with Undo).
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -43,11 +43,11 @@ export function Inbox({ onClose }) {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-2 px-4 pt-4 pb-3">
-        <InboxIcon className="size-5 text-ink-strong" />
-        <h2 className="mr-auto text-lg font-bold">Inbox</h2>
+      <header className="flex items-center gap-1.5 px-3 pt-3 pb-2">
+        <InboxIcon className="size-4 text-ink-strong" />
+        <h2 className="mr-auto text-base font-bold">My tasks</h2>
         <Dropdown
-          label="Filter the inbox"
+          label="Filter my tasks"
           width={220}
           buttonClassName={`rounded-md p-1.5 hover:bg-white/10 ${projectFilter ? "text-accent" : "text-muted"}`}
           button={<FilterIcon />}
@@ -67,23 +67,23 @@ export function Inbox({ onClose }) {
             </div>
           )}
         </Dropdown>
-        <Dropdown label="Inbox options" width={180} buttonClassName="rounded-md p-1.5 text-muted hover:bg-white/10" button={<DotsIcon />}>
+        <Dropdown label="My tasks options" width={180} buttonClassName="rounded-md p-1.5 text-muted hover:bg-white/10" button={<DotsIcon />}>
           {(close) => (
             <div className="py-1 text-sm">
               <Link to="/projects?view=timeline" onClick={close} className="flex items-center gap-2 rounded-md px-3 py-1.5 hover:bg-surface-2">
                 <CalendarIcon className="size-4" />Open the planner
               </Link>
               <button onClick={() => { close(); onClose(); }} className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left hover:bg-surface-2">
-                <CloseIcon className="size-4" />Close the inbox
+                <CloseIcon className="size-4" />Close My tasks
               </button>
             </div>
           )}
         </Dropdown>
       </header>
 
-      <div className="px-3"><AddCard projects={openProjects} /></div>
+      <div className="px-2.5"><AddCard projects={openProjects} /></div>
 
-      <div className="mt-3 min-h-0 flex-1 space-y-4 overflow-y-auto px-3 pb-6">
+      <div className="mt-2.5 min-h-0 flex-1 space-y-3 overflow-y-auto px-2.5 pb-4">
         {tasksQuery.isPending ? (
           <div className="flex justify-center py-8 text-muted"><Spinner /></div>
         ) : !groups.length ? (
@@ -93,17 +93,17 @@ export function Inbox({ onClose }) {
           </div>
         ) : groups.map((g) => (
           <section key={g.id}>
-            <h3 className={`mb-1.5 px-1 text-xs font-semibold ${g.tone ?? "text-muted"}`}>
+            <h3 className={`mb-1 px-1 text-xs font-semibold ${g.tone ?? "text-muted"}`}>
               {g.label} <span className="font-normal text-faint">{g.tasks.length}</span>
             </h3>
-            <ul className="space-y-2">
+            <ul className="space-y-1.5">
               {g.tasks.map((t) => <InboxCard key={t.id} task={t} project={projects.get(t.project_id)} onComplete={() => complete(t)} />)}
             </ul>
           </section>
         ))}
       </div>
 
-      <p className="mx-3 mb-3 rounded-full bg-black/20 px-3 py-1.5 text-center text-xs text-muted">
+      <p className="mx-2.5 mb-2.5 rounded-full bg-black/20 px-3 py-1 text-center text-[11px] text-muted">
         Tasks assigned to you, from every project
       </p>
     </div>
@@ -118,13 +118,13 @@ function InboxCard({ task: t, project, onComplete }) {
       <button
         onClick={onComplete}
         aria-label={`Mark "${t.title}" as done`}
-        className="absolute top-3 left-2.5 text-faint opacity-0 transition group-hover:opacity-100 focus:opacity-100 hover:text-success"
+        className="absolute top-2 left-2 text-faint opacity-0 transition group-hover:opacity-100 focus:opacity-100 hover:text-success"
       >
         <CircleIcon className="size-4" />
       </button>
-      <button onClick={() => navigate(`/projects/${t.project_id}?task=${t.id}`)} className="block w-full px-3 py-2.5 text-left transition-[padding] group-hover:pl-8">
-        <span className="block font-medium leading-snug text-ink-strong">{t.title}</span>
-        <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+      <button onClick={() => navigate(`/projects/${t.project_id}?task=${t.id}`)} className="block w-full px-2.5 py-2 text-left transition-[padding] group-hover:pl-7">
+        <span className="block text-sm font-medium leading-snug text-ink-strong">{t.title}</span>
+        <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted">
           <span className="truncate">{project?.title ?? "Project"}</span>
           {t.status === "blocked" && <span className="rounded bg-danger/15 px-1.5 py-0.5 font-medium text-danger">Blocked</span>}
           {["urgent", "high"].includes(t.priority) && t.status !== "blocked" && (
@@ -163,7 +163,7 @@ function AddCard({ projects }) {
 
   if (!open) {
     return (
-      <button onClick={() => setOpen(true)} className="w-full rounded-lg bg-black/20 px-3 py-2.5 text-left text-muted ring-1 ring-white/5 hover:bg-black/30">
+      <button onClick={() => setOpen(true)} className="w-full rounded-lg bg-black/20 px-3 py-2 text-left text-sm text-muted ring-1 ring-white/5 hover:bg-black/30">
         Add a card
       </button>
     );

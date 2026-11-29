@@ -98,8 +98,8 @@ create or replace function public.list_trash()
 returns table (id uuid, title text, client_id uuid, owner_id uuid, deleted_at timestamptz, deleted_by uuid, task_count bigint)
 language plpgsql security definer set search_path = public as $$
 begin
-  delete from projects
-  where workspace_id = public.my_workspace_id() and deleted_at < now() - interval '30 days';
+  delete from projects old
+  where old.workspace_id = public.my_workspace_id() and old.deleted_at < now() - interval '30 days';
   return query
     select pr.id, pr.title, pr.client_id, pr.owner_id, pr.deleted_at, pr.deleted_by,
            (select count(*) from tasks t where t.project_id = pr.id)

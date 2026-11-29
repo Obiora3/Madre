@@ -1,4 +1,4 @@
-// Home: a calm overview. Your full task list lives in the Inbox (left); here are the counts,
+// Home: a calm overview. Your full task list lives in My tasks (left); here are the counts,
 // what needs you today, your boards and what the team has been doing.
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -71,7 +71,7 @@ export function Home() {
               <ErrorText error={tasksQuery.error} />
             ) : !needsYou.length ? (
               <p className="rounded-xl bg-canvas/60 px-4 py-5 text-muted">
-                Nothing overdue or due today. Everything else assigned to you is in the Inbox.
+                Nothing overdue or due today. Everything else assigned to you is in My tasks.
               </p>
             ) : (
               <ul className="space-y-2">

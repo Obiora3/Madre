@@ -1,5 +1,5 @@
-// The board-style shell: a top bar (menu, search, Create, theme, alerts, you), the Inbox panel
-// on the left, the page in a rounded panel, and a floating dock (Inbox, Planner, Board, Switch boards).
+// The board-style shell: a top bar (menu, search, Create, theme, alerts, you), the My tasks panel
+// on the left, the page in a rounded panel, and a floating dock (My tasks, Planner, Project, Switch projects).
 // Board pages (a project) fill their panel with a scenic backdrop; other pages sit on a plain panel.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatches, useNavigate } from "react-router";
@@ -40,7 +40,7 @@ export function AppLayout() {
 
   // Remember the last board for the dock's Board button.
   useEffect(() => { if (boardId) try { localStorage.setItem(LAST_BOARD, boardId); } catch {} }, [boardId]);
-  // On a phone the inbox is an overlay: close it when moving to another page.
+  // On a phone My tasks is an overlay: close it when moving to another page.
   useEffect(() => { if (isMobile) setInboxOpen(false); }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -52,8 +52,8 @@ export function AppLayout() {
           <>
             {isMobile && <div className="fixed inset-0 z-30 bg-black/50" onClick={() => setInboxOpen(false)} />}
             <aside
-              aria-label="Inbox"
-              className={`${isMobile ? "fixed inset-y-12 left-0 z-40 w-[88vw] max-w-[360px]" : "w-[340px] shrink-0"} overflow-hidden rounded-none border-line bg-gradient-to-b from-[#dfe9fb] to-[#cfdcf5] shadow-xl md:rounded-xl dark:from-[#1c2b4a] dark:to-[#0f1b36]`}
+              aria-label="My tasks"
+              className={`${isMobile ? "fixed inset-y-12 left-0 z-40 w-[82vw] max-w-[300px]" : "w-[272px] shrink-0"} overflow-hidden rounded-none border-line bg-gradient-to-b from-[#dfe9fb] to-[#cfdcf5] shadow-xl md:rounded-xl dark:from-[#1c2b4a] dark:to-[#0f1b36]`}
             >
               <Inbox onClose={() => setInboxOpen(false)} />
             </aside>
@@ -351,8 +351,8 @@ function Dock({ inboxOpen, onToggleInbox }) {
 
   return (
     <nav aria-label="Dock" className="fixed bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-xl border border-line bg-dock p-1.5 shadow-2xl backdrop-blur">
-      <button className={item(inboxOpen)} onClick={onToggleInbox} aria-pressed={inboxOpen} aria-label="Inbox">
-        <InboxIcon className="size-4" /><span className="hidden sm:inline">Inbox</span>{inboxOpen && bar}
+      <button className={item(inboxOpen)} onClick={onToggleInbox} aria-pressed={inboxOpen} aria-label="My tasks">
+        <InboxIcon className="size-4" /><span className="hidden sm:inline">My tasks</span>{inboxOpen && bar}
       </button>
       <button className={item(onPlanner)} onClick={() => navigate("/projects?view=timeline")} aria-label="Planner">
         <CalendarIcon className="size-4" /><span className="hidden sm:inline">Planner</span>{onPlanner && bar}
