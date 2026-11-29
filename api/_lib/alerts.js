@@ -62,7 +62,7 @@ export async function deliver(db, member, message, { kind, entityId, dedupeKey, 
     const phone = normalisePhone(member.whatsapp);
     if (!member.notify_whatsapp) results.push({ channel: "whatsapp", status: "skipped", reason: "WhatsApp alerts off" });
     else if (!phone) results.push({ channel: "whatsapp", status: "skipped", reason: "no valid WhatsApp number" });
-    else targets.push({ channel: "whatsapp", send: () => sendWhatsApp({ to: phone, params: message.whatsappParams, text: message.whatsappText }) });
+    else targets.push({ channel: "whatsapp", send: () => sendWhatsApp({ to: phone, params: message.whatsappParams, text: message.whatsappText, detailed: message.whatsappDetailed }) });
   }
 
   for (const target of targets) {

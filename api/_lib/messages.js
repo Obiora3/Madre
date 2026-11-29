@@ -15,6 +15,9 @@ export function appUrl(req) {
 }
 
 export const taskUrl = (base, task) => `${base}/projects/${task.project_id}?task=${task.id}`;
+/** The part of a task link after the domain: the WhatsApp button's variable. */
+export const taskPath = (task) => `projects/${task.project_id}?task=${task.id}`;
+const snippet = (text, max = 160) => { const t = String(text ?? "").trim(); return !t ? "" : t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 
 const timeZone = () => process.env.ALERTS_TIMEZONE || "Africa/Lagos";
 
@@ -99,6 +102,24 @@ export function taskMessage(kind, { task, project, client, recipient, actor, bas
     }),
     text: `Hi ${first},\n\n${intro}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\n${meta.action}: ${url}\n`,
     whatsappParams: [meta.label, task.title, projectName, due],
+    whatsappDetailed: {
+      params: [
+        first,
+        {
+          task_assigned: `${actor?.name ?? "A teammate"} assigned you a new task.`,
+          task_blocked: `${actor?.name ?? "A teammate"} marked a task as blocked${task.blocked_reason ? ` (${snippet(task.blocked_reason, 80)})` : ""}. You own this project, so it may need your help.`,
+          task_due_today: "this task is due today.",
+          task_overdue: "this task is past its due date and still open.",
+        }[kind],
+        task.title,
+        projectName,
+        client?.name ?? "No client",
+        due,
+        PRIORITY[task.priority] ?? task.priority ?? "Medium",
+        snippet(task.description) || "No notes",
+      ],
+      link: taskPath(task),
+    },
     whatsappText: `*${meta.label}*: ${task.title}\nProject: ${projectName}\nDue: ${due}\n${url}`,
   };
 }
