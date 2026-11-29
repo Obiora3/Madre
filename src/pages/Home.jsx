@@ -1,14 +1,14 @@
 // Home: a calm overview. Your full task list lives in the Inbox (left); here are the counts,
 // what needs you today, your boards and what the team has been doing.
-import { useMemo } from "react";
-import { Link } from "react-router";
+import { useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
-import { Avatar, ErrorText, PageHeader, Spinner } from "../components/ui.jsx";
-import { CircleIcon } from "../components/icons.jsx";
+import { Avatar, Button, ErrorText, PageHeader, Spinner } from "../components/ui.jsx";
+import { CheckCircleIcon, CircleIcon, CloseIcon, LightbulbIcon } from "../components/icons.jsx";
 import { toast } from "../components/toast.jsx";
 import { useBackdrop } from "../lib/backdrops.js";
 import { daysFromToday, dueInfo, dueToneClass, timeAgo } from "../lib/format.js";
-import { useLookup, useMembers, useMyTasks, useProjects, useUpdateTask, useWorkspaceActivity } from "../lib/queries.js";
+import { useClients, useCreateSampleProject, useLookup, useMembers, useMyTasks, useProjects, useUpdateTask, useWorkspaceActivity } from "../lib/queries.js";
 
 export function Home() {
   const { me } = useAuth();
@@ -36,7 +36,7 @@ export function Home() {
   const myBoards = useMemo(() => {
     const mine = new Set(tasks.map((t) => t.project_id));
     return (projectsQuery.data ?? [])
-      .filter((p) => p.status !== "done" && (p.owner_id === me.id || mine.has(p.id)))
+      .filter((p) => p.status !== "done" && !p.archived_at && (p.owner_id === me.id || mine.has(p.id)))
       .map((p) => ({ ...p, total: p.tasks.length, done: p.tasks.filter((t) => t.status === "done").length }));
   }, [projectsQuery.data, tasks, me.id]);
 
@@ -50,6 +50,7 @@ export function Home() {
   return (
     <>
       <PageHeader title={`${greeting}, ${me.name.split(" ")[0]}`} subtitle={todayLabel} />
+      <GetStarted projects={projectsQuery.data} members={membersQuery.data} />
 
       {/* ── headline numbers ── */}
       <div className="mb-8 flex flex-wrap gap-3">
@@ -84,13 +85,13 @@ export function Home() {
           {/* ── your boards ── */}
           <section>
             <div className="mb-3 flex items-baseline justify-between">
-              <h2 className="text-base font-semibold">Your boards</h2>
-              <Link to="/projects" className="text-sm text-accent hover:underline">All boards</Link>
+              <h2 className="text-base font-semibold">Your projects</h2>
+              <Link to="/projects" className="text-sm text-accent hover:underline">All projects</Link>
             </div>
             {projectsQuery.isPending ? (
               <div className="flex justify-center py-6 text-muted"><Spinner /></div>
             ) : !myBoards.length ? (
-              <p className="text-sm text-muted">You don't lead or have tasks on any running board yet.</p>
+              <p className="text-sm text-muted">You don't lead or have tasks on any running project yet.</p>
             ) : (
               <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {myBoards.map((p) => <BoardTile key={p.id} project={p} />)}
@@ -156,7 +157,7 @@ function TaskRow({ task: t, project, onComplete }) {
       <Link to={`/projects/${t.project_id}?task=${t.id}`} className="min-w-0 flex-1">
         <span className="block truncate font-medium text-ink-strong">{t.title}</span>
         <span className="flex items-center gap-2 text-xs text-muted">
-          <span className="truncate">{project?.title ?? "Board"}</span>
+          <span className="truncate">{project?.title ?? "Project"}</span>
           {t.status === "blocked" && <span className="shrink-0 font-medium text-danger">Blocked</span>}
           {t.priority === "urgent" && t.status !== "blocked" && <span className="shrink-0 font-medium text-danger">Urgent</span>}
         </span>
@@ -180,5 +181,65 @@ function BoardTile({ project: p }) {
         </span>
       </Link>
     </li>
+  );
+}
+
+const GUIDE_KEY = "madre-get-started-hidden";
+
+/** First-run help for admins: five steps that tick themselves off, and a sample project to try. */
+function GetStarted({ projects, members }) {
+  const { me, isAdmin } = useAuth();
+  const navigate = useNavigate();
+  const clients = useClients();
+  const sample = useCreateSampleProject();
+  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(GUIDE_KEY) === "1"; } catch { return false; } });
+  if (!isAdmin || hidden || !projects || !members || !clients.data) return null;
+
+  const steps = [
+    { label: "Invite your team", done: members.length > 1, to: "/settings/team" },
+    { label: "Add a client", done: clients.data.length > 0, to: "/clients?new=1" },
+    { label: "Create a project", done: projects.length > 0, to: "/projects?new=1" },
+    { label: "Add tasks to it", done: projects.some((p) => p.tasks.length > 0), to: projects[0] ? `/projects/${projects[0].id}` : "/projects" },
+    { label: "Add your WhatsApp number for alerts", done: Boolean(me.whatsapp), to: "/settings/profile" },
+  ];
+  const doneCount = steps.filter((s) => s.done).length;
+  if (doneCount === steps.length) return null;
+  const hide = () => { setHidden(true); try { localStorage.setItem(GUIDE_KEY, "1"); } catch {} };
+
+  async function trySample() {
+    try {
+      const project = await sample.mutateAsync();
+      toast("Sample project ready. Have a play, then delete it when you're done.");
+      navigate(`/projects/${project.id}`);
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  return (
+    <section className="relative mb-8 rounded-xl border border-line bg-surface p-4 sm:p-5" aria-label="Get started">
+      <button onClick={hide} aria-label="Hide get started" className="absolute top-3 right-3 rounded p-1 text-faint hover:bg-surface-2 hover:text-ink-strong">
+        <CloseIcon className="size-4" />
+      </button>
+      <div className="mb-3 flex items-center gap-2">
+        <LightbulbIcon className="size-5 text-accent" />
+        <h2 className="text-base font-semibold">Get started</h2>
+        <span className="text-sm text-muted">{doneCount} of {steps.length} done</span>
+      </div>
+      <ol className="grid gap-1 sm:grid-cols-2">
+        {steps.map((s) => (
+          <li key={s.label}>
+            <Link to={s.to} className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-surface-2 ${s.done ? "text-muted line-through" : "text-ink-strong"}`}>
+              {s.done ? <CheckCircleIcon className="size-4 text-success" /> : <CircleIcon className="size-4 text-faint" />}
+              {s.label}
+            </Link>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3">
+        <Button size="sm" variant="secondary" onClick={trySample} loading={sample.isPending}>Try a sample project</Button>
+        <span className="text-xs text-muted">Creates a practice project with five tasks you can move around and delete later.</span>
+      </div>
+    </section>
   );
 }

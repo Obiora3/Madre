@@ -7,7 +7,7 @@ import { useAuth } from "../auth/AuthProvider.jsx";
 import { useTheme } from "../lib/theme.js";
 import { useBackdrop } from "../lib/backdrops.js";
 import { timeAgo } from "../lib/format.js";
-import { useClients, useLookup, useMembers, useMyTasks, useProjects, useWorkspaceActivity } from "../lib/queries.js";
+import { useClients, useLookup, useMembers, useMyMentions, useMyTasks, useProjects, useWorkspaceActivity } from "../lib/queries.js";
 import { Avatar, Logo } from "../components/ui.jsx";
 import { Dropdown } from "../components/controls.jsx";
 import { Inbox } from "../components/Inbox.jsx";
@@ -99,7 +99,7 @@ function useIsMobile() {
 
 const MENU = [
   { to: "/", label: "Home", icon: HomeIcon, end: true },
-  { to: "/projects", label: "Boards", icon: FolderIcon },
+  { to: "/projects", label: "Projects", icon: FolderIcon },
   { to: "/clients", label: "Clients", icon: BriefcaseIcon },
   { to: "/settings", label: "Settings", icon: SettingsIcon },
 ];
@@ -140,8 +140,8 @@ function TopBar({ onCreateTask }) {
         {(close) => (
           <div className="py-1 text-sm">
             {[
-              ["Task", "Add a task to any board", () => onCreateTask()],
-              ["Board", "Start a new project", () => navigate("/projects?new=1")],
+              ["Task", "Add a task to any project", () => onCreateTask()],
+              ["Project", "Start a new project", () => navigate("/projects?new=1")],
               ["Client", "Add a brand you work with", () => navigate("/clients?new=1")],
             ].map(([label, hint, run]) => (
               <button key={label} onClick={() => { close(); run(); }} className="block w-full rounded-md px-3 py-2 text-left hover:bg-surface-2">
@@ -207,7 +207,7 @@ function Search() {
     if (!s) return [];
     const hit = (t) => t?.toLowerCase().includes(s);
     return [
-      ...(projects.data ?? []).filter((p) => hit(p.title)).slice(0, 6).map((p) => ({ group: "Boards", label: p.title, to: `/projects/${p.id}` })),
+      ...(projects.data ?? []).filter((p) => !p.archived_at && hit(p.title)).slice(0, 6).map((p) => ({ group: "Projects", label: p.title, to: `/projects/${p.id}` })),
       ...(tasks.data ?? []).filter((t) => hit(t.title)).slice(0, 6).map((t) => ({ group: "Your tasks", label: t.title, hint: projectById.get(t.project_id)?.title, to: `/projects/${t.project_id}?task=${t.id}` })),
       ...(clients.data ?? []).filter((c) => hit(c.name)).slice(0, 4).map((c) => ({ group: "Clients", label: c.name, to: `/clients/${c.id}` })),
     ];
@@ -231,7 +231,7 @@ function Search() {
           if (e.key === "Escape") { setOpen(false); e.currentTarget.blur(); }
         }}
         placeholder="Search"
-        aria-label="Search boards, tasks and clients"
+        aria-label="Search projects, tasks and clients"
         className="h-8 w-full rounded-md border border-line bg-surface-2/60 pr-3 pl-8 text-sm text-ink-strong placeholder:text-faint focus:border-accent focus:bg-surface focus:outline-none"
       />
       {open && q.trim() && (
@@ -265,7 +265,15 @@ function Alerts({ iconBtn }) {
   const activity = useWorkspaceActivity(15);
   const members = useLookup(useMembers());
   const [seen, setSeen] = useState(() => { try { return Number(localStorage.getItem(SEEN_KEY)) || 0; } catch { return 0; } });
-  const unread = (activity.data ?? []).some((a) => a.actor_id !== me.id && Date.parse(a.created_at) > seen);
+  const mentions = useMyMentions();
+  const projects = useProjects();
+  // For you: comments that mention you, and blocked tasks in projects you lead.
+  const blockedMine = (projects.data ?? [])
+    .filter((p) => p.owner_id === me.id && !p.archived_at)
+    .map((p) => ({ project: p, count: p.tasks.filter((t) => t.status === "blocked").length }))
+    .filter((b) => b.count > 0);
+  const unread = (activity.data ?? []).some((a) => a.actor_id !== me.id && Date.parse(a.created_at) > seen)
+    || (mentions.data ?? []).some((c) => Date.parse(c.created_at) > seen);
 
   return (
     <Dropdown
@@ -277,7 +285,31 @@ function Alerts({ iconBtn }) {
       {(close) => {
         if (unread) { const now = Date.now(); setTimeout(() => { setSeen(now); try { localStorage.setItem(SEEN_KEY, String(now)); } catch {} }, 0); }
         return (
-          <div className="max-h-96 overflow-y-auto py-1 text-sm">
+          <div className="max-h-[28rem] overflow-y-auto py-1 text-sm">
+            {(mentions.data?.length > 0 || blockedMine.length > 0) && (
+              <div className="mb-1 border-b border-line pb-1" aria-label="For you">
+                <p className="px-3 pb-1 text-xs font-semibold text-muted">For you</p>
+                {blockedMine.map(({ project, count }) => (
+                  <Link key={project.id} onClick={close} to={`/projects/${project.id}`} className="flex items-center gap-2.5 rounded-md px-3 py-2 hover:bg-surface-2">
+                    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-danger/15 text-xs font-bold text-danger">{count}</span>
+                    <span className="min-w-0 leading-snug">{count === 1 ? "1 task is" : `${count} tasks are`} blocked in <b className="text-ink-strong">{project.title}</b></span>
+                  </Link>
+                ))}
+                {mentions.data?.slice(0, 5).map((c) => {
+                  const who = members.get(c.author_id);
+                  return (
+                    <Link key={c.id} onClick={close} to={`/projects/${c.project_id}${c.task_id ? `?task=${c.task_id}` : ""}`} className="flex gap-2.5 rounded-md px-3 py-2 hover:bg-surface-2">
+                      <Avatar name={who?.name ?? "Someone"} src={who?.avatar_url} size={24} />
+                      <span className="min-w-0">
+                        <span className="block leading-snug"><b className="text-ink-strong">{who?.name?.split(" ")[0] ?? "Someone"}</b> mentioned you</span>
+                        <span className="block truncate text-xs text-muted">“{c.body}”</span>
+                        <span className="block text-xs text-faint">{timeAgo(c.created_at)}</span>
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
             <p className="px-3 pb-1 text-xs font-semibold text-muted">Recent activity</p>
             {!activity.data?.length && <p className="px-3 py-3 text-muted">Nothing yet.</p>}
             {activity.data?.map((a) => {
@@ -315,7 +347,7 @@ function Dock({ inboxOpen, onToggleInbox }) {
     `relative inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${active ? "bg-accent-soft text-accent" : "text-ink-strong hover:bg-surface-2"}`;
   const bar = <span className="absolute inset-x-3 -bottom-0.5 h-0.5 rounded-full bg-accent" />;
 
-  const running = (projects.data ?? []).filter((p) => p.status !== "done");
+  const running = (projects.data ?? []).filter((p) => p.status !== "done" && !p.archived_at);
 
   return (
     <nav aria-label="Dock" className="fixed bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-xl border border-line bg-dock p-1.5 shadow-2xl backdrop-blur">
@@ -325,23 +357,23 @@ function Dock({ inboxOpen, onToggleInbox }) {
       <button className={item(onPlanner)} onClick={() => navigate("/projects?view=timeline")} aria-label="Planner">
         <CalendarIcon className="size-4" /><span className="hidden sm:inline">Planner</span>{onPlanner && bar}
       </button>
-      <button className={item(onBoard)} onClick={() => navigate(boardExists ? `/projects/${lastBoard}` : "/projects")} aria-label="Board">
-        <BoardIcon className="size-4" /><span className="hidden sm:inline">Board</span>{onBoard && bar}
+      <button className={item(onBoard)} onClick={() => navigate(boardExists ? `/projects/${lastBoard}` : "/projects")} aria-label="Project">
+        <BoardIcon className="size-4" /><span className="hidden sm:inline">Project</span>{onBoard && bar}
       </button>
       <span className="mx-0.5 h-6 w-px bg-line" />
       <Dropdown
-        label="Switch boards"
+        label="Switch projects"
         width={260}
         buttonClassName={item(false)}
-        button={<><BoardsIcon className="size-4" /><span className="hidden sm:inline">Switch boards</span></>}
+        button={<><BoardsIcon className="size-4" /><span className="hidden sm:inline">Switch projects</span></>}
       >
         {(close) => (
           <div className="max-h-80 overflow-y-auto py-1 text-sm">
-            <p className="px-3 pb-1 text-xs font-semibold text-muted">Your boards</p>
+            <p className="px-3 pb-1 text-xs font-semibold text-muted">Your projects</p>
             {running.map((p) => <BoardLink key={p.id} project={p} onClick={close} />)}
-            {!running.length && <p className="px-3 py-2 text-muted">No boards yet.</p>}
+            {!running.length && <p className="px-3 py-2 text-muted">No projects yet.</p>}
             <Link to="/projects" onClick={close} className="mt-1 flex items-center gap-2 rounded-md border-t border-line px-3 pt-2 pb-1.5 text-accent hover:bg-surface-2">
-              <PlusIcon className="size-4" />All boards
+              <PlusIcon className="size-4" />All projects
             </Link>
           </div>
         )}

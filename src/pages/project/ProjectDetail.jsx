@@ -9,8 +9,8 @@ import { ConfirmDialog, DateButton, Dropdown, MemberSelect, PillSelect, Progress
 import { Kanban } from "../../components/Kanban.jsx";
 import { CommentThread } from "../../components/Comments.jsx";
 import {
-  ActivityIcon, ArrowLeftIcon, BoardIcon, CardPlusIcon, CheckCircleIcon, ChevronDownIcon, CircleIcon, CloseIcon, DotsIcon,
-  FileIcon, FilterIcon, ImageIcon, ListIcon, MessageIcon, PaperclipIcon, PencilIcon, PlusIcon, TrashIcon,
+  ActivityIcon, ArchiveIcon, ArrowLeftIcon, BoardIcon, CardPlusIcon, CheckCircleIcon, ChecklistIcon, ChevronDownIcon, CircleIcon,
+  CloseIcon, DotsIcon, FileIcon, FilterIcon, ImageIcon, ListIcon, MessageIcon, PaperclipIcon, PencilIcon, PlusIcon, TrashIcon,
 } from "../../components/icons.jsx";
 import { toast } from "../../components/toast.jsx";
 import { PRIORITIES, PROJECT_STATUSES, TASK_STATUSES } from "../../lib/constants.js";
@@ -18,8 +18,9 @@ import { BACKDROPS, setBackdrop, useBackdrop } from "../../lib/backdrops.js";
 import { dueInfo, formatMoney } from "../../lib/format.js";
 import {
   useClients, useComments, useDeleteComment, useDeleteProject, useDeleteTask, useFiles, useLookup, useMembers, useProject,
-  useSaveComment, useSaveProject, useSaveTask, useTasks,
+  useRestoreProject, useSaveComment, useSaveProject, useSaveTask, useTasks,
 } from "../../lib/queries.js";
+import { checklistProgress } from "../../lib/constants.js";
 import { ActivityPanel } from "./ActivityPanel.jsx";
 import { FilesPanel } from "./FilesPanel.jsx";
 import { ProjectForm } from "../projects/ProjectForm.jsx";
@@ -28,10 +29,16 @@ import { TaskDialog } from "./TaskDialog.jsx";
 
 const PANELS = ["discussion", "files", "activity"];
 
+// The board's lists are the stages; a blocked card stays in the stage it was blocked from.
+const BOARD_STAGES = TASK_STATUSES.filter((s) => s.id !== "blocked");
+const stageOf = (t) => (t.status === "blocked" ? t.blocked_from ?? "in_progress" : t.status);
+// Block fields only once the database has them (the latest migration), so older databases keep working.
+const blockFields = (t, from, reason) => ("blocked_from" in t ? { blocked_from: from ?? null, blocked_reason: reason ?? null } : {});
+
 export function ProjectDetail() {
   const { projectId } = useParams();
   const navigate = useNavigate();
-  const { me } = useAuth();
+  const { me, isAdmin } = useAuth();
   const [params, setParams] = useSearchParams();
   const view = params.get("view") === "list" ? "list" : "board"; // a board opens as a board
   const panel = PANELS.includes(params.get("tab")) ? params.get("tab") : null;
@@ -52,6 +59,7 @@ export function ProjectDetail() {
 
   const saveProject = useSaveProject();
   const deleteProject = useDeleteProject();
+  const restoreProject = useRestoreProject();
   const saveTask = useSaveTask(projectId);
   const deleteTask = useDeleteTask(projectId);
   const commentsQuery = useComments(projectId);
@@ -91,23 +99,40 @@ export function ProjectDetail() {
   const nextPosition = () => Math.max(0, ...allTasks.map((t) => t.position)) + 1;
   const createTask = (fields) => saveTask.mutateAsync({ position: nextPosition(), ...fields });
 
-  // Ticking a card's circle finishes it (or reopens it), with Undo.
+  // Ticking a card's circle finishes it (or reopens it), with Undo. Finishing clears any block.
   function toggleDone(t) {
-    const before = t.status;
-    const status = before === "done" ? "todo" : "done";
-    saveTask.mutate({ id: t.id, status }, {
-      onSuccess: () => status === "done" && toast(`Done: ${t.title}`, "info", { undo: () => saveTask.mutate({ id: t.id, status: before }) }),
+    const before = { status: t.status, ...blockFields(t, t.blocked_from, t.blocked_reason) };
+    const status = t.status === "done" ? "todo" : "done";
+    saveTask.mutate({ id: t.id, status, ...blockFields(t, null, null) }, {
+      onSuccess: () => status === "done" && toast(`Done: ${t.title}`, "info", { undo: () => saveTask.mutate({ id: t.id, ...before }) }),
     });
   }
+
+  // Dragging a card: a blocked card stays blocked and just changes stage; Done unblocks it.
+  function moveCard(t, column) {
+    if (t.status === "blocked" && column !== "done") return updateTask(t.id, blockFields(t, column, t.blocked_reason));
+    updateTask(t.id, { status: column, ...blockFields(t, null, null) });
+  }
+
+  // Only the project's owner or an admin can delete it; it goes to the trash for 30 days.
+  const canDelete = isAdmin || project?.owner_id === me.id;
 
   async function removeProject() {
     try {
       await deleteProject.mutateAsync(project.id);
-      toast("Board deleted");
+      const id = project.id;
+      toast(`Moved “${project.title}” to the trash`, "info", { undo: () => restoreProject.mutate(id) });
       navigate("/projects", { replace: true });
     } catch {
       setDeleting(false);
     }
+  }
+
+  function toggleArchive() {
+    const archived = Boolean(project.archived_at);
+    saveProject.mutate({ id: project.id, archived_at: archived ? null : new Date().toISOString() }, {
+      onSuccess: () => toast(archived ? "Project brought back from the archive" : "Project archived — find it under Projects → Archived"),
+    });
   }
 
   if (projectQuery.isPending) return <div className="flex h-full items-center justify-center text-white"><Spinner /></div>;
@@ -115,8 +140,8 @@ export function ProjectDetail() {
   if (!project) {
     return (
       <div className="flex h-full items-center justify-center bg-surface p-6">
-        <EmptyState title="Board not found" action={<Link to="/projects" className="font-medium text-accent">Back to boards</Link>}>
-          It may have been deleted, or the link is wrong.
+        <EmptyState title="Project not found" action={<Link to="/projects" className="font-medium text-accent">Back to projects</Link>}>
+          It may have been moved to the trash, or the link is wrong.
         </EmptyState>
       </div>
     );
@@ -133,7 +158,7 @@ export function ProjectDetail() {
     <div className="relative flex h-full flex-col">
       {/* ── header ── */}
       <header className="glass-bar flex shrink-0 flex-wrap items-center gap-1.5 px-3 py-2 md:px-4">
-        <Link to="/projects" className={headBtn} aria-label="All boards" title="All boards"><ArrowLeftIcon className="size-4" /></Link>
+        <Link to="/projects" className={headBtn} aria-label="All projects" title="All projects"><ArrowLeftIcon className="size-4" /></Link>
         <h1 className="on-backdrop mr-1 truncate text-lg font-bold" style={{ color: "#fff" }}>{project.title}</h1>
         <Dropdown
           label={`View: ${view === "board" ? "Board" : "List"}`}
@@ -178,7 +203,7 @@ export function ProjectDetail() {
           <button onClick={() => setEditing(true)} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-white/90 px-3 text-sm font-medium text-[#172b4d] hover:bg-white">
             <PencilIcon className="size-4" />Edit
           </button>
-          <Dropdown label="Board menu" width={240} buttonClassName={headBtn} button={<DotsIcon />}>
+          <Dropdown label="Project menu" width={240} buttonClassName={headBtn} button={<DotsIcon />}>
             {(close) => (
               <div className="py-1 text-sm">
                 {[
@@ -201,9 +226,18 @@ export function ProjectDetail() {
                   ))}
                 </div>
                 <div className="my-1 border-t border-line" />
-                <button onClick={() => { close(); setDeleting(true); }} className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-danger hover:bg-surface-2">
-                  <TrashIcon className="size-4" />Delete board
+                {"archived_at" in project && <button onClick={() => { close(); toggleArchive(); }} className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left hover:bg-surface-2">
+                  <ArchiveIcon className="size-4" />{project.archived_at ? "Unarchive project" : "Archive project"}
+                </button>}
+                <button
+                  onClick={() => { close(); setDeleting(true); }}
+                  disabled={!canDelete}
+                  title={canDelete ? undefined : "Only the project owner or an admin can delete it"}
+                  className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-danger hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <TrashIcon className="size-4" />Delete project
                 </button>
+                {!canDelete && <p className="px-3 pb-1 text-[11px] text-muted">Only the owner or an admin can delete this project.</p>}
               </div>
             )}
           </Dropdown>
@@ -230,9 +264,10 @@ export function ProjectDetail() {
           <ErrorText error={tasksQuery.error} />
         ) : view === "board" ? (
           <Kanban
-            columns={TASK_STATUSES}
+            columns={BOARD_STAGES}
             items={tasks}
-            onMove={(t, status) => updateTask(t.id, { status })}
+            statusOf={stageOf}
+            onMove={moveCard}
             renderCard={(t) => (
               <TaskCard
                 task={t}
@@ -265,7 +300,7 @@ export function ProjectDetail() {
       {panel && (
         <>
           <div className="absolute inset-0 z-10 bg-black/20" onClick={() => setParam("tab", "")} />
-          <aside className="absolute inset-y-0 right-0 z-20 flex w-full max-w-[440px] flex-col bg-surface shadow-2xl" aria-label="Board panel">
+          <aside className="absolute inset-y-0 right-0 z-20 flex w-full max-w-[440px] flex-col bg-surface shadow-2xl" aria-label="Project panel">
             <div className="flex items-center gap-1 border-b border-line px-3 py-2">
               {[["discussion", "Discussion", projectComments.length], ["files", "Files", fileCount], ["activity", "Activity"]].map(([id, label, n]) => (
                 <button key={id} onClick={() => setParam("tab", id)} aria-pressed={panel === id}
@@ -300,6 +335,7 @@ export function ProjectDetail() {
         members={members}
         onClose={() => setParam("task", null)}
         onSave={(fields) => saveTask.mutateAsync(fields.id ? fields : { position: nextPosition(), ...fields })}
+        onChecklist={(id, checklist) => saveTask.mutateAsync({ id, checklist })}
         onDelete={(id) => deleteTask.mutateAsync(id)}
         saving={saveTask.isPending}
         deleting={deleteTask.isPending}
@@ -314,9 +350,11 @@ export function ProjectDetail() {
         onClose={() => setDeleting(false)}
         onConfirm={removeProject}
         busy={deleteProject.isPending}
-        title="Delete board?"
+        title="Delete project?"
+        confirmLabel="Move to trash"
       >
-        “{project.title}” and its {allTasks.length} {allTasks.length === 1 ? "task" : "tasks"} will be permanently deleted.
+        “{project.title}” and its {allTasks.length} {allTasks.length === 1 ? "task" : "tasks"} will move to the trash.
+        You or an admin can restore it from Projects → Trash for 30 days; after that it's gone for good.
       </ConfirmDialog>
     </div>
   );
@@ -334,6 +372,7 @@ function Meta({ label, children, wide }) {
 function TaskCard({ task: t, assignee, comments, onOpen, onToggle }) {
   const done = t.status === "done";
   const due = dueInfo(t.due_date, done);
+  const checks = checklistProgress(t);
   const label = t.status === "blocked" ? ["Blocked", "bg-danger text-white"]
     : t.priority === "urgent" ? ["Urgent", "bg-danger/85 text-white"]
     : t.priority === "high" ? ["High", "bg-amber-500 text-[#1d2125]"] : null;
@@ -349,11 +388,19 @@ function TaskCard({ task: t, assignee, comments, onOpen, onToggle }) {
       <button onClick={onOpen} className={`block w-full px-3 py-2 text-left transition-[padding] ${done ? "pl-8" : "group-hover:pl-8"}`}>
         {label && <span className={`mb-1.5 inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold ${label[1]}`}>{label[0]}</span>}
         <span className={`block leading-snug ${done ? "text-muted" : "text-ink-strong"}`}>{t.title}</span>
-        {(due || comments > 0 || assignee) && (
+        {t.status === "blocked" && t.blocked_reason && (
+          <span className="mt-1 block text-xs text-danger" title="Why it's blocked">{t.blocked_reason}</span>
+        )}
+        {(due || comments > 0 || assignee || checks.total > 0) && (
           <span className="mt-2 flex items-center gap-2 text-xs text-muted">
             {due && (
               <span className={`rounded px-1.5 py-0.5 ${due.tone === "overdue" ? "bg-danger text-white" : due.tone === "soon" ? "bg-amber-500/90 text-[#1d2125]" : done ? "bg-success/20 text-success" : ""}`}>
                 {due.text}
+              </span>
+            )}
+            {checks.total > 0 && (
+              <span className={`inline-flex items-center gap-1 rounded px-1 py-0.5 ${checks.done === checks.total ? "bg-success/20 text-success" : ""}`} title="Checklist">
+                <ChecklistIcon className="size-3.5" />{checks.done}/{checks.total}
               </span>
             )}
             {comments > 0 && <span className="inline-flex items-center gap-0.5" title={`${comments} comments`}><MessageIcon className="size-3.5" />{comments}</span>}

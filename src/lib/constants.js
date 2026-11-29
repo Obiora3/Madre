@@ -24,3 +24,9 @@ export const PRIORITIES = [
 ];
 
 export const byId = (list, id) => list.find((o) => o.id === id) ?? list[0];
+
+/** { done, total } for a task's checklist (an array of { id, text, done }). */
+export function checklistProgress(task) {
+  const items = Array.isArray(task?.checklist) ? task.checklist : [];
+  return { done: items.filter((i) => i.done).length, total: items.length };
+}

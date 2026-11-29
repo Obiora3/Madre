@@ -14,6 +14,14 @@ const MAX_WHATSAPP_PER_PERSON = 3;
 const PRIORITY_RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
 const urgency = (a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") || PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
 
+/** Active and planning projects, leaving out any in the trash (once that column exists). */
+async function runningProjects(db) {
+  const live = await db.from("projects").select("*").in("status", ["active", "planning"]).is("deleted_at", null);
+  if (live.error && /deleted_at/.test(live.error.message)) return must(db.from("projects").select("*").in("status", ["active", "planning"]));
+  if (live.error) throw new Error(live.error.message);
+  return live.data;
+}
+
 export default async function handler(req, res) {
   // Vercel Cron sends "Authorization: Bearer <CRON_SECRET>".
   const secret = process.env.CRON_SECRET;
@@ -29,7 +37,7 @@ export default async function handler(req, res) {
     const [dueTasks, blockedTasks, projects] = await Promise.all([
       must(db.from("tasks").select("*").neq("status", "done").not("due_date", "is", null).lte("due_date", tomorrow)),
       must(db.from("tasks").select("*").eq("status", "blocked")),
-      must(db.from("projects").select("*").in("status", ["active", "planning"])),
+      runningProjects(db),
     ]);
     const projectsById = new Map(projects.map((p) => [p.id, p]));
     const live = (t) => projectsById.has(t.project_id);

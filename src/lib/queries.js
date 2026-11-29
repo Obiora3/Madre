@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase, unwrap } from "./supabase.js";
 import { useAuth } from "../auth/AuthProvider.jsx";
-import { alertsForTaskSave } from "./alerts.js";
+import { alertsForTaskSave, notifyMentions } from "./alerts.js";
 
 export const keys = {
   members: ["members"],
@@ -218,15 +218,59 @@ export function useSaveProject() {
   });
 }
 
+const needsMigration = (error) =>
+  /function .*(trash_project|restore_project|purge_project|list_trash)|schema cache|does not exist/i.test(error?.message ?? "")
+    ? Object.assign(new Error("This needs the latest database update (supabase/migrations/20261203000000_v2_now_phase.sql)."), { cause: error })
+    : error;
+
+/** "Delete" moves a project to the trash for 30 days. Only its owner or an admin can do it. */
 export function useDeleteProject() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id) => unwrap(supabase.from("projects").delete().eq("id", id)),
+    mutationFn: async (id) => {
+      const { error } = await supabase.rpc("trash_project", { p: id });
+      if (error) throw needsMigration(error);
+    },
     onSuccess: (_data, id) => {
       queryClient.setQueryData(keys.projects, (rows) => rows?.filter((p) => p.id !== id));
       queryClient.removeQueries({ queryKey: keys.tasks(id) });
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.projects }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: keys.projects });
+      queryClient.invalidateQueries({ queryKey: keys.myTasks });
+      queryClient.invalidateQueries({ queryKey: ["trash"] });
+      queryClient.invalidateQueries({ queryKey: ["activity"] });
+    },
+  });
+}
+
+/** Projects in the trash (removes any older than 30 days as it lists). */
+export function useTrash() {
+  return useQuery({
+    queryKey: ["trash"],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("list_trash");
+      if (error) { if (/list_trash|schema cache/i.test(error.message)) return null; throw error; }
+      return data;
+    },
+  });
+}
+
+export function useRestoreProject() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id) => { const { error } = await supabase.rpc("restore_project", { p: id }); if (error) throw needsMigration(error); },
+    onSettled: () => {
+      for (const k of [["trash"], keys.projects, keys.myTasks, ["activity"]]) queryClient.invalidateQueries({ queryKey: k });
+    },
+  });
+}
+
+export function usePurgeProject() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id) => { const { error } = await supabase.rpc("purge_project", { p: id }); if (error) throw needsMigration(error); },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["trash"] }),
   });
 }
 
@@ -295,14 +339,20 @@ export function useSaveComment(projectId) {
   const { me, workspace } = useAuth();
   const key = keys.comments(projectId);
   return useMutation({
-    mutationFn: ({ id, body, taskId = null }) =>
-      id
-        ? unwrap(supabase.from("comments").update({ body }).eq("id", id).select().single())
-        : unwrap(
-            supabase.from("comments")
-              .insert({ body, task_id: taskId, project_id: projectId, workspace_id: workspace.id, author_id: me.id })
-              .select().single(),
-          ),
+    mutationFn: async ({ id, body, taskId = null }) => {
+      if (id) return unwrap(supabase.from("comments").update({ body }).eq("id", id).select().single());
+      // "@Name" in the text mentions that teammate: they get an alert and see it under "For you".
+      const members = queryClient.getQueryData(keys.members) ?? [];
+      const mentions = mentionedIn(body, members).filter((mid) => mid !== me.id);
+      const row = { body, task_id: taskId, project_id: projectId, workspace_id: workspace.id, author_id: me.id };
+      const first = await supabase.from("comments").insert(mentions.length ? { ...row, mentions } : row).select().single();
+      if (first.error && /mentions/.test(first.error.message)) {
+        return unwrap(supabase.from("comments").insert(row).select().single()); // before the migration: save without mentions
+      }
+      if (first.error) throw first.error;
+      if (mentions.length) notifyMentions(first.data.id);
+      return first.data;
+    },
     onSuccess: (row, { id }) =>
       queryClient.setQueryData(key, (rows = []) => (id ? rows.map((c) => (c.id === id ? row : c)) : [...rows, row])),
     onSettled: () => {
@@ -447,6 +497,66 @@ export function useCreateTask() {
       queryClient.invalidateQueries({ queryKey: keys.myTasks });
       queryClient.invalidateQueries({ queryKey: keys.projects });
       if (row) queryClient.invalidateQueries({ queryKey: keys.tasks(row.project_id) });
+    },
+  });
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Member ids whose "@Full Name" (or "@First") appears in the text. */
+export function mentionedIn(text, members) {
+  const lower = ` ${text.toLowerCase()}`;
+  return members
+    .filter((m) => {
+      const full = m.name.toLowerCase();
+      const first = full.split(/\s+/)[0];
+      return lower.includes(`@${full}`) || new RegExp(`@${escapeRe(first)}(?![a-z])`).test(lower);
+    })
+    .map((m) => m.id);
+}
+
+/** Comments that mention me, newest first (the "For you" list). [] before the migration. */
+export function useMyMentions() {
+  const { me } = useAuth();
+  return useQuery({
+    queryKey: ["mentions", me.id],
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("comments").select("*").contains("mentions", [me.id])
+        .order("created_at", { ascending: false }).limit(20);
+      if (error) { if (/mentions/.test(error.message)) return []; throw error; }
+      return data;
+    },
+  });
+}
+
+/** First-run help: a small, realistic project to explore, with tasks in every stage. */
+export function useCreateSampleProject() {
+  const queryClient = useQueryClient();
+  const { me, workspace } = useAuth();
+  return useMutation({
+    mutationFn: async () => {
+      const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+      const project = await unwrap(supabase.from("projects").insert({
+        title: "Sample: Website refresh", description: "A practice project. Move cards, tick steps, then delete it from the Project menu when you're done.",
+        status: "active", owner_id: me.id, start_date: day(-7), due_date: day(21), workspace_id: workspace.id, created_by: me.id,
+      }).select().single());
+      const rows = [
+        ["Agree the sitemap", "done", "high", -3],
+        ["Write homepage copy", "in_progress", "high", 2],
+        ["Pick photos for the gallery", "todo", "medium", 5],
+        ["Design review with the client", "review", "urgent", 1],
+        ["Set up the contact form", "todo", "low", 10],
+      ].map(([title, status, priority, due], i) => ({
+        title, status, priority, due_date: day(due), position: i + 1, assignee_id: me.id,
+        completed_at: status === "done" ? new Date().toISOString() : null,
+        project_id: project.id, workspace_id: workspace.id, created_by: me.id,
+      }));
+      await unwrap(supabase.from("tasks").insert(rows));
+      return project;
+    },
+    onSettled: () => {
+      for (const k of [keys.projects, keys.myTasks, ["activity"]]) queryClient.invalidateQueries({ queryKey: k });
     },
   });
 }

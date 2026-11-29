@@ -52,3 +52,7 @@ export const CheckCircleIcon = ({ className = "size-[18px]" }) => (
   <svg viewBox="0 0 24 24" className={className} aria-hidden="true"><circle cx="12" cy="12" r="10" fill="var(--success)" /><path d="m7.5 12.5 3 3 6-6.5" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
 );
 export const CircleIcon = ({ className = "size-[18px]" }) => <svg viewBox="0 0 24 24" className={className} aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>;
+export const ArchiveIcon = (p) => <Icon {...p}><rect x="3" y="4" width="18" height="5" rx="1.5" /><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4" /></Icon>;
+export const ChecklistIcon = (p) => <Icon {...p}><rect x="3" y="3" width="18" height="18" rx="3" /><path d="m7.5 12 3 3 6-6.5" /></Icon>;
+export const RestoreIcon = (p) => <Icon {...p}><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></Icon>;
+export const LightbulbIcon = (p) => <Icon {...p}><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" /></Icon>;

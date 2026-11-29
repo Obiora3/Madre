@@ -11,7 +11,7 @@ import { useCreateTask, useMembers, useProjects } from "../lib/queries.js";
 export function CreateTaskDialog({ open, onClose, defaultProjectId }) {
   const { me } = useAuth();
   const navigate = useNavigate();
-  const projects = (useProjects().data ?? []).filter((p) => p.status !== "done");
+  const projects = (useProjects().data ?? []).filter((p) => p.status !== "done" && !p.archived_at);
   const members = useMembers().data ?? [];
   const create = useCreateTask();
   const [form, setForm] = useState(null);
@@ -53,7 +53,7 @@ export function CreateTaskDialog({ open, onClose, defaultProjectId }) {
       <form id="create-task" onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2"><Field label="Task"><Input value={form.title} onChange={set("title")} autoFocus required placeholder="What needs doing?" /></Field></div>
         <div className="sm:col-span-2">
-          <Field label="Board">
+          <Field label="Project">
             <Select value={projectId ?? ""} onChange={set("project_id")} required>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
             </Select>

@@ -137,3 +137,27 @@ ${tasks.map((t, i) => `<tr><td style="padding:10px 14px;${i ? "border-top:1px so
     text: `Good morning ${first},\n\n${groups.map(([title, , tasks]) => `${title}:\n${tasks.map((t) => `- ${line(t)}\n  ${taskUrl(base, t)}`).join("\n")}`).join("\n\n")}\n`,
   };
 }
+
+/** Someone @mentioned you in a comment on a task or in a project's discussion. */
+export function mentionMessage({ comment, task, project, recipient, actor, base }) {
+  const accent = "#0c66e4";
+  const label = "Mentioned you";
+  const first = recipient.name.split(" ")[0];
+  const who = actor?.name ?? "A teammate";
+  const projectName = project?.title ?? "a project";
+  const where = task ? `the task “${task.title}”` : `the ${projectName} discussion`;
+  const url = task ? taskUrl(base, task) : `${base}/projects/${project?.id}?tab=discussion`;
+  const quote = comment.body.length > 400 ? `${comment.body.slice(0, 400)}…` : comment.body;
+  const intro = `${who} mentioned you in ${where}.`;
+  return {
+    subject: `${who} mentioned you${task ? `: ${task.title}` : ` on ${projectName}`}`,
+    html: layout({
+      accent, label, greeting: `Hi ${first},`,
+      bodyHtml: `<p style="margin:0">${esc(intro)}</p><blockquote style="margin:14px 0 0;padding:10px 14px;border-left:3px solid ${accent};background:#f4f7fd;border-radius:6px;font-size:14px;color:#33334a;white-space:pre-line">${esc(quote)}</blockquote>`,
+      ctaUrl: url, ctaLabel: "Reply",
+    }),
+    text: `Hi ${first},\n\n${intro}\n\n“${quote}”\n\nReply: ${url}\n`,
+    whatsappParams: [label, task ? task.title : "Project discussion", projectName, task ? formatDue(task.due_date) : "—"],
+    whatsappText: `*${who} mentioned you*: ${quote.slice(0, 200)}\n${url}`,
+  };
+}

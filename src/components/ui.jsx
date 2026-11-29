@@ -1,3 +1,4 @@
+import { forwardRef } from "react";
 // Small shared UI kit. Every screen builds from these so styling lives in one place.
 
 const cx = (...parts) => parts.filter(Boolean).join(" ");
@@ -41,9 +42,9 @@ export function Field({ label, hint, error, children }) {
 const inputClass =
   "w-full rounded-md border border-line bg-surface px-3 text-ink-strong placeholder:text-faint focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none";
 
-export function Input({ className, ...props }) {
-  return <input className={cx(inputClass, "h-9", className)} {...props} />;
-}
+export const Input = forwardRef(function Input({ className, ...props }, ref) {
+  return <input ref={ref} className={cx(inputClass, "h-9", className)} {...props} />;
+});
 
 export function Textarea({ className, ...props }) {
   return <textarea className={cx(inputClass, "py-2", className)} rows={3} {...props} />;

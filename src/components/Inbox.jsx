@@ -39,7 +39,7 @@ export function Inbox({ onClose }) {
     });
   }
 
-  const openProjects = (projectsQuery.data ?? []).filter((p) => p.status !== "done");
+  const openProjects = (projectsQuery.data ?? []).filter((p) => p.status !== "done" && !p.archived_at);
 
   return (
     <div className="flex h-full flex-col">
