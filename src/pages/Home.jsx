@@ -1,21 +1,14 @@
+// Home: a calm overview. Your full task list lives in the Inbox (left); here are the counts,
+// what needs you today, your boards and what the team has been doing.
 import { useMemo } from "react";
 import { Link } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
-import { Avatar, Card, ErrorText, PageHeader, Spinner } from "../components/ui.jsx";
-import { ProgressBar } from "../components/controls.jsx";
-import { CheckIcon } from "../components/icons.jsx";
+import { Avatar, ErrorText, PageHeader, Spinner } from "../components/ui.jsx";
+import { CircleIcon } from "../components/icons.jsx";
 import { toast } from "../components/toast.jsx";
-import { PRIORITIES, byId } from "../lib/constants.js";
+import { useBackdrop } from "../lib/backdrops.js";
 import { daysFromToday, dueInfo, dueToneClass, timeAgo } from "../lib/format.js";
 import { useLookup, useMembers, useMyTasks, useProjects, useUpdateTask, useWorkspaceActivity } from "../lib/queries.js";
-
-const GROUPS = [
-  { id: "overdue", label: "Overdue", test: (d) => d !== null && d < 0, tone: "text-danger" },
-  { id: "today", label: "Today", test: (d) => d === 0, tone: "text-amber-600 dark:text-amber-400" },
-  { id: "week", label: "Next 7 days", test: (d) => d !== null && d > 0 && d <= 7 },
-  { id: "later", label: "Later", test: (d) => d !== null && d > 7 },
-  { id: "none", label: "No due date", test: (d) => d === null },
-];
 
 export function Home() {
   const { me } = useAuth();
@@ -33,21 +26,25 @@ export function Home() {
 
   // Ticked-off tasks disappear straight away (the save updates the cache first).
   const tasks = useMemo(() => (tasksQuery.data ?? []).filter((t) => t.status !== "done"), [tasksQuery.data]);
-  const grouped = useMemo(
-    () => GROUPS.map((g) => ({ ...g, tasks: tasks.filter((t) => g.test(daysFromToday(t.due_date))) })),
-    [tasks],
-  );
-  const count = (id) => grouped.find((g) => g.id === id).tasks.length;
+  const days = (t) => daysFromToday(t.due_date);
+  const overdue = tasks.filter((t) => days(t) !== null && days(t) < 0);
+  const today = tasks.filter((t) => days(t) === 0);
+  const week = tasks.filter((t) => days(t) !== null && days(t) > 0 && days(t) <= 7);
+  const needsYou = [...overdue, ...today];
 
-  const myProjects = (projectsQuery.data ?? [])
-    .filter((p) => p.owner_id === me.id && ["active", "planning"].includes(p.status))
-    .map((p) => ({ ...p, total: p.tasks.length, done: p.tasks.filter((t) => t.status === "done").length }));
+  // Your boards: the ones you lead or have tasks on, running first.
+  const myBoards = useMemo(() => {
+    const mine = new Set(tasks.map((t) => t.project_id));
+    return (projectsQuery.data ?? [])
+      .filter((p) => p.status !== "done" && (p.owner_id === me.id || mine.has(p.id)))
+      .map((p) => ({ ...p, total: p.tasks.length, done: p.tasks.filter((t) => t.status === "done").length }));
+  }, [projectsQuery.data, tasks, me.id]);
 
   function complete(task) {
-    updateTask.mutate(
-      { id: task.id, status: "done" },
-      { onSuccess: () => toast(`Done: ${task.title}`) },
-    );
+    const before = task.status;
+    updateTask.mutate({ id: task.id, status: "done" }, {
+      onSuccess: () => toast(`Done: ${task.title}`, "info", { undo: () => updateTask.mutate({ id: task.id, status: before }) }),
+    });
   }
 
   return (
@@ -55,107 +52,83 @@ export function Home() {
       <PageHeader title={`${greeting}, ${me.name.split(" ")[0]}`} subtitle={todayLabel} />
 
       {/* ── headline numbers ── */}
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Your open tasks" value={tasks.length} loading={tasksQuery.isPending} />
-        <Stat label="Overdue" value={count("overdue")} loading={tasksQuery.isPending} alert />
-        <Stat label="Due today" value={count("today")} loading={tasksQuery.isPending} />
-        <Stat label="Due in the next 7 days" value={count("week")} loading={tasksQuery.isPending} />
+      <div className="mb-8 flex flex-wrap gap-3">
+        <Stat label="Overdue" value={overdue.length} loading={tasksQuery.isPending} alert />
+        <Stat label="Due today" value={today.length} loading={tasksQuery.isPending} />
+        <Stat label="Next 7 days" value={week.length} loading={tasksQuery.isPending} />
+        <Stat label="Open, all yours" value={tasks.length} loading={tasksQuery.isPending} />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        {/* ── my tasks ── */}
-        <section>
-          <h2 className="mb-3 text-base font-semibold">Your tasks</h2>
-          {tasksQuery.isPending ? (
-            <div className="flex justify-center py-10 text-muted"><Spinner /></div>
-          ) : tasksQuery.error ? (
-            <ErrorText error={tasksQuery.error} />
-          ) : tasks.length === 0 ? (
-            <Card className="px-6 py-10 text-center">
-              <p className="font-semibold">You're all caught up</p>
-              <p className="mt-1 text-muted">Nothing is assigned to you right now.</p>
-            </Card>
-          ) : (
-            <div className="space-y-4">
-              {grouped.filter((g) => g.tasks.length).map((g) => (
-                <div key={g.id}>
-                  <h3 className={`mb-1.5 text-xs font-semibold uppercase tracking-wide ${g.tone ?? "text-muted"}`}>
-                    {g.label} <span className="font-normal text-faint">{g.tasks.length}</span>
-                  </h3>
-                  <Card>
-                    <ul className="divide-y divide-line">
-                      {g.tasks.map((t) => (
-                        <TaskRow key={t.id} task={t} project={projectsById.get(t.project_id)} onComplete={() => complete(t)} />
-                      ))}
-                    </ul>
-                  </Card>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        <aside className="space-y-6">
-          {/* ── projects I own ── */}
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="space-y-8">
+          {/* ── what needs you today ── */}
           <section>
-            <h2 className="mb-3 text-base font-semibold">Projects you lead</h2>
-            {projectsQuery.isPending ? (
+            <h2 className="mb-3 text-base font-semibold">Needs you today</h2>
+            {tasksQuery.isPending ? (
               <div className="flex justify-center py-6 text-muted"><Spinner /></div>
-            ) : myProjects.length === 0 ? (
-              <p className="text-sm text-muted">You don't own any running projects.</p>
+            ) : tasksQuery.error ? (
+              <ErrorText error={tasksQuery.error} />
+            ) : !needsYou.length ? (
+              <p className="rounded-xl bg-canvas/60 px-4 py-5 text-muted">
+                Nothing overdue or due today. Everything else assigned to you is in the Inbox.
+              </p>
             ) : (
-              <Card>
-                <ul className="divide-y divide-line">
-                  {myProjects.map((p) => {
-                    const due = dueInfo(p.due_date);
-                    return (
-                      <li key={p.id}>
-                        <Link to={`/projects/${p.id}`} className="block px-4 py-3 hover:bg-surface-2/60">
-                          <span className="flex items-baseline justify-between gap-2">
-                            <span className="truncate font-medium">{p.title}</span>
-                            {due && <span className={`shrink-0 text-xs ${dueToneClass[due.tone]}`}>{due.text}</span>}
-                          </span>
-                          <span className="mt-1.5 block"><ProgressBar done={p.done} total={p.total} /></span>
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </Card>
-            )}
-          </section>
-
-          {/* ── team activity ── */}
-          <section>
-            <h2 className="mb-3 text-base font-semibold">Recent activity</h2>
-            {activityQuery.isPending ? (
-              <div className="flex justify-center py-6 text-muted"><Spinner /></div>
-            ) : !activityQuery.data?.length ? (
-              <p className="text-sm text-muted">No activity yet.</p>
-            ) : (
-              <ul className="space-y-3">
-                {activityQuery.data.map((a) => {
-                  const actor = members.get(a.actor_id);
-                  const project = projectsById.get(a.project_id);
-                  return (
-                    <li key={a.id} className="flex gap-2.5 text-sm">
-                      <Avatar name={actor?.name ?? "Someone"} src={actor?.avatar_url} size={24} />
-                      <div className="min-w-0">
-                        <p className="leading-snug">
-                          <span className="font-medium">{actor?.name ?? "Someone"}</span>{" "}
-                          <span className="text-muted">{a.kind === "comment" ? "commented" : a.summary}</span>
-                        </p>
-                        <p className="truncate text-xs text-faint">
-                          {project && <Link to={`/projects/${project.id}${a.task_id ? `?task=${a.task_id}` : ""}`} className="hover:text-accent">{project.title}</Link>}
-                          {project && " · "}{timeAgo(a.created_at)}
-                        </p>
-                      </div>
-                    </li>
-                  );
-                })}
+              <ul className="space-y-2">
+                {needsYou.map((t) => (
+                  <TaskRow key={t.id} task={t} project={projectsById.get(t.project_id)} onComplete={() => complete(t)} />
+                ))}
               </ul>
             )}
           </section>
+
+          {/* ── your boards ── */}
+          <section>
+            <div className="mb-3 flex items-baseline justify-between">
+              <h2 className="text-base font-semibold">Your boards</h2>
+              <Link to="/projects" className="text-sm text-accent hover:underline">All boards</Link>
+            </div>
+            {projectsQuery.isPending ? (
+              <div className="flex justify-center py-6 text-muted"><Spinner /></div>
+            ) : !myBoards.length ? (
+              <p className="text-sm text-muted">You don't lead or have tasks on any running board yet.</p>
+            ) : (
+              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {myBoards.map((p) => <BoardTile key={p.id} project={p} />)}
+              </ul>
+            )}
+          </section>
+        </div>
+
+        {/* ── team activity ── */}
+        <aside>
+          <h2 className="mb-3 text-base font-semibold">Recent activity</h2>
+          {activityQuery.isPending ? (
+            <div className="flex justify-center py-6 text-muted"><Spinner /></div>
+          ) : !activityQuery.data?.length ? (
+            <p className="text-sm text-muted">No activity yet.</p>
+          ) : (
+            <ul className="space-y-3">
+              {activityQuery.data.map((a) => {
+                const actor = members.get(a.actor_id);
+                const project = projectsById.get(a.project_id);
+                return (
+                  <li key={a.id} className="flex gap-2.5 text-sm">
+                    <Avatar name={actor?.name ?? "Someone"} src={actor?.avatar_url} size={26} />
+                    <div className="min-w-0">
+                      <p className="leading-snug">
+                        <span className="font-medium text-ink-strong">{actor?.name ?? "Someone"}</span>{" "}
+                        <span className="text-muted">{a.kind === "comment" ? "commented" : a.summary}</span>
+                      </p>
+                      <p className="truncate text-xs text-faint">
+                        {project && <Link to={`/projects/${project.id}${a.task_id ? `?task=${a.task_id}` : ""}`} className="hover:text-accent">{project.title}</Link>}
+                        {project && " · "}{timeAgo(a.created_at)}
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </aside>
       </div>
     </>
@@ -164,41 +137,48 @@ export function Home() {
 
 function Stat({ label, value, loading, alert }) {
   return (
-    <Card className="p-4">
+    <div className="min-w-32 rounded-xl bg-canvas/60 px-4 py-3">
       <p className="text-xs font-medium text-muted">{label}</p>
-      <p className={`mt-1 text-2xl font-semibold tabular-nums ${alert && value > 0 ? "text-danger" : ""}`}>
+      <p className={`mt-0.5 text-2xl font-bold tabular-nums ${alert && value > 0 ? "text-danger" : "text-ink-strong"}`}>
         {loading ? <span className="text-faint">–</span> : value}
       </p>
-    </Card>
+    </div>
   );
 }
 
 function TaskRow({ task: t, project, onComplete }) {
   const due = dueInfo(t.due_date);
-  const priority = byId(PRIORITIES, t.priority);
   return (
-    <li className="flex items-center gap-3 px-3 py-2.5">
-      <button
-        onClick={onComplete}
-        role="checkbox"
-        aria-checked="false"
-        aria-label={`Mark "${t.title}" as done`}
-        className="flex size-5 shrink-0 items-center justify-center rounded-full border-2 border-faint text-transparent transition hover:border-emerald-500 hover:text-emerald-500"
-      >
-        <CheckIcon className="size-3" />
+    <li className="group flex items-center gap-3 rounded-lg bg-card px-3 py-2.5 shadow-sm ring-1 ring-black/10 transition hover:ring-2 hover:ring-accent">
+      <button onClick={onComplete} aria-label={`Mark "${t.title}" as done`} className="shrink-0 text-faint transition hover:text-success">
+        <CircleIcon className="size-[18px]" />
       </button>
       <Link to={`/projects/${t.project_id}?task=${t.id}`} className="min-w-0 flex-1">
-        <span className="block truncate font-medium hover:text-accent">{t.title}</span>
+        <span className="block truncate font-medium text-ink-strong">{t.title}</span>
         <span className="flex items-center gap-2 text-xs text-muted">
-          <span className="truncate">{project?.title ?? "Project"}</span>
-          <span className="inline-flex shrink-0 items-center gap-1">
-            <span className="size-2 rounded-full" style={{ background: priority.color }} />{priority.label}
-          </span>
+          <span className="truncate">{project?.title ?? "Board"}</span>
           {t.status === "blocked" && <span className="shrink-0 font-medium text-danger">Blocked</span>}
-          {t.status === "review" && <span className="shrink-0">In review</span>}
+          {t.priority === "urgent" && t.status !== "blocked" && <span className="shrink-0 font-medium text-danger">Urgent</span>}
         </span>
       </Link>
       {due && <span className={`shrink-0 text-xs ${dueToneClass[due.tone]}`}>{due.text}</span>}
+    </li>
+  );
+}
+
+function BoardTile({ project: p }) {
+  const { style } = useBackdrop(p.id);
+  const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
+  return (
+    <li>
+      <Link to={`/projects/${p.id}`} style={style} className="backdrop group relative flex h-24 flex-col overflow-hidden rounded-lg p-3 shadow-sm">
+        <span className="absolute inset-0 bg-black/20 transition group-hover:bg-black/35" />
+        <span className="on-backdrop relative line-clamp-2 font-bold leading-snug">{p.title}</span>
+        <span className="relative mt-auto flex items-center gap-2 text-xs text-white/90">
+          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/25"><span className="block h-full rounded-full bg-white/90" style={{ width: `${pct}%` }} /></span>
+          <span className="on-backdrop tabular-nums">{pct}%</span>
+        </span>
+      </Link>
     </li>
   );
 }

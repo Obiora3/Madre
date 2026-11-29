@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { Button, Card, EmptyState, ErrorText, Input, PageHeader, Spinner } from "../../components/ui.jsx";
 import { PlusIcon, SearchIcon } from "../../components/icons.jsx";
 import { useClients, useProjects } from "../../lib/queries.js";
@@ -11,6 +11,11 @@ export function Clients() {
   const projectsQuery = useProjects();
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
+  const [params, setParams] = useSearchParams();
+  // Create → Client in the top bar links here with ?new=1.
+  useEffect(() => {
+    if (params.get("new")) { setAdding(true); setParams({}, { replace: true }); }
+  }, [params, setParams]);
 
   const clients = useMemo(() => {
     const q = search.trim().toLowerCase();

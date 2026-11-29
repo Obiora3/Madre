@@ -3,18 +3,18 @@
 const cx = (...parts) => parts.filter(Boolean).join(" ");
 
 const buttonVariants = {
-  primary: "bg-accent text-accent-ink hover:opacity-90",
-  secondary: "bg-surface text-ink border border-line hover:bg-surface-2",
-  ghost: "text-muted hover:bg-surface-2 hover:text-ink",
-  danger: "bg-danger text-white hover:opacity-90",
+  primary: "bg-accent text-accent-ink hover:brightness-110",
+  secondary: "bg-surface-2 text-ink-strong hover:bg-line",
+  ghost: "text-muted hover:bg-surface-2 hover:text-ink-strong",
+  danger: "bg-danger text-white hover:brightness-110",
 };
 
 export function Button({ variant = "primary", size = "md", className, loading, disabled, children, ...props }) {
   return (
     <button
       className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition disabled:cursor-not-allowed disabled:opacity-50",
-        size === "sm" ? "h-8 px-3 text-xs" : "h-10 px-4",
+        "inline-flex items-center justify-center gap-2 rounded-md font-medium transition disabled:cursor-not-allowed disabled:opacity-50",
+        size === "sm" ? "h-8 px-3 text-xs" : "h-9 px-3.5",
         buttonVariants[variant],
         className,
       )}
@@ -39,10 +39,10 @@ export function Field({ label, hint, error, children }) {
 }
 
 const inputClass =
-  "w-full rounded-lg border border-line bg-surface px-3 text-ink placeholder:text-faint focus:border-accent focus:outline-none";
+  "w-full rounded-md border border-line bg-surface px-3 text-ink-strong placeholder:text-faint focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none";
 
 export function Input({ className, ...props }) {
-  return <input className={cx(inputClass, "h-10", className)} {...props} />;
+  return <input className={cx(inputClass, "h-9", className)} {...props} />;
 }
 
 export function Textarea({ className, ...props }) {
@@ -51,14 +51,14 @@ export function Textarea({ className, ...props }) {
 
 export function Select({ className, children, ...props }) {
   return (
-    <select className={cx(inputClass, "h-10", className)} {...props}>
+    <select className={cx(inputClass, "h-9", className)} {...props}>
       {children}
     </select>
   );
 }
 
 export function Card({ className, children }) {
-  return <div className={cx("rounded-xl border border-line bg-surface", className)}>{children}</div>;
+  return <div className={cx("rounded-xl border border-line bg-canvas/60", className)}>{children}</div>;
 }
 
 export function Spinner({ className = "size-5" }) {
@@ -101,7 +101,7 @@ export function PageHeader({ title, subtitle, actions }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
         {subtitle && <p className="mt-0.5 text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}

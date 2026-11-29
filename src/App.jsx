@@ -19,7 +19,7 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <Home /> },
       { path: "projects", element: <Projects /> },
-      { path: "projects/:projectId", element: <ProjectDetail /> },
+      { path: "projects/:projectId", element: <ProjectDetail />, handle: { board: true } },
       { path: "projects/:projectId/report", element: <ProjectReport /> },
       { path: "clients", element: <Clients /> },
       { path: "clients/:clientId", element: <ClientDetail /> },

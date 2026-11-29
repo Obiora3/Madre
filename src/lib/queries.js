@@ -427,3 +427,26 @@ export function useImagePreviews(projectId, files) {
     },
   });
 }
+
+/** Create a task in any project (Inbox "Add a card", the Create menu). */
+export function useCreateTask() {
+  const queryClient = useQueryClient();
+  const { me, workspace } = useAuth();
+  return useMutation({
+    mutationFn: async ({ project_id, ...fields }) => {
+      // New tasks go to the bottom of their project's lists.
+      const last = await unwrap(supabase.from("tasks").select("position").eq("project_id", project_id).order("position", { ascending: false }).limit(1));
+      return unwrap(
+        supabase.from("tasks")
+          .insert({ position: (last[0]?.position ?? 0) + 1, ...fields, project_id, workspace_id: workspace.id, created_by: me.id })
+          .select().single(),
+      );
+    },
+    onSuccess: (row) => alertsForTaskSave(null, row, me.id),
+    onSettled: (row) => {
+      queryClient.invalidateQueries({ queryKey: keys.myTasks });
+      queryClient.invalidateQueries({ queryKey: keys.projects });
+      if (row) queryClient.invalidateQueries({ queryKey: keys.tasks(row.project_id) });
+    },
+  });
+}

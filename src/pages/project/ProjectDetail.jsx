@@ -1,14 +1,21 @@
-import { useMemo, useState } from "react";
+// A project, shown as a board on its backdrop: a glass header (title, view, people, filter,
+// report, edit, menu), a details strip, then the lists (or the list view). Discussion, files
+// and activity open in a side panel over the board. Every v2 function is kept.
+import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useAuth } from "../../auth/AuthProvider.jsx";
-import { Avatar, Button, Card, EmptyState, ErrorText, Spinner } from "../../components/ui.jsx";
-import { ConfirmDialog, DateButton, MemberSelect, PillSelect, ProgressBar, ViewSwitcher } from "../../components/controls.jsx";
+import { Avatar, Button, EmptyState, ErrorText, Spinner } from "../../components/ui.jsx";
+import { ConfirmDialog, DateButton, Dropdown, MemberSelect, PillSelect, ProgressBar } from "../../components/controls.jsx";
 import { Kanban } from "../../components/Kanban.jsx";
 import { CommentThread } from "../../components/Comments.jsx";
-import { ArrowLeftIcon, BoardIcon, FileIcon, ListIcon, MessageIcon, PencilIcon, PlusIcon, TrashIcon } from "../../components/icons.jsx";
+import {
+  ActivityIcon, ArrowLeftIcon, BoardIcon, CardPlusIcon, CheckCircleIcon, ChevronDownIcon, CircleIcon, CloseIcon, DotsIcon,
+  FileIcon, FilterIcon, ImageIcon, ListIcon, MessageIcon, PaperclipIcon, PencilIcon, PlusIcon, TrashIcon,
+} from "../../components/icons.jsx";
 import { toast } from "../../components/toast.jsx";
-import { PRIORITIES, PROJECT_STATUSES, TASK_STATUSES, byId } from "../../lib/constants.js";
-import { dueInfo, dueToneClass, formatMoney } from "../../lib/format.js";
+import { PRIORITIES, PROJECT_STATUSES, TASK_STATUSES } from "../../lib/constants.js";
+import { BACKDROPS, setBackdrop, useBackdrop } from "../../lib/backdrops.js";
+import { dueInfo, formatMoney } from "../../lib/format.js";
 import {
   useClients, useComments, useDeleteComment, useDeleteProject, useDeleteTask, useFiles, useLookup, useMembers, useProject,
   useSaveComment, useSaveProject, useSaveTask, useTasks,
@@ -16,27 +23,25 @@ import {
 import { ActivityPanel } from "./ActivityPanel.jsx";
 import { FilesPanel } from "./FilesPanel.jsx";
 import { ProjectForm } from "../projects/ProjectForm.jsx";
-import { QuickAdd, TaskList } from "./TaskList.jsx";
+import { TaskList } from "./TaskList.jsx";
 import { TaskDialog } from "./TaskDialog.jsx";
 
-const TABS = ["tasks", "discussion", "files", "activity"];
-
-const TASK_VIEWS = [
-  { id: "list", label: "List", icon: ListIcon },
-  { id: "board", label: "Board", icon: BoardIcon },
-];
+const PANELS = ["discussion", "files", "activity"];
 
 export function ProjectDetail() {
   const { projectId } = useParams();
   const navigate = useNavigate();
   const { me } = useAuth();
   const [params, setParams] = useSearchParams();
-  const view = params.get("view") === "board" ? "board" : "list";
-  const tab = TABS.includes(params.get("tab")) ? params.get("tab") : "tasks";
+  const view = params.get("view") === "list" ? "list" : "board"; // a board opens as a board
+  const panel = PANELS.includes(params.get("tab")) ? params.get("tab") : null;
   const openTaskId = params.get("task"); // a task id, or "new"
   const [mineOnly, setMineOnly] = useState(false);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // On a phone the details strip folds away so the lists get the screen.
+  const [showDetails, setShowDetails] = useState(() => window.innerWidth >= 768);
+  const { id: backdropId } = useBackdrop(projectId);
 
   const projectQuery = useProject(projectId);
   const tasksQuery = useTasks(projectId);
@@ -86,23 +91,34 @@ export function ProjectDetail() {
   const nextPosition = () => Math.max(0, ...allTasks.map((t) => t.position)) + 1;
   const createTask = (fields) => saveTask.mutateAsync({ position: nextPosition(), ...fields });
 
+  // Ticking a card's circle finishes it (or reopens it), with Undo.
+  function toggleDone(t) {
+    const before = t.status;
+    const status = before === "done" ? "todo" : "done";
+    saveTask.mutate({ id: t.id, status }, {
+      onSuccess: () => status === "done" && toast(`Done: ${t.title}`, "info", { undo: () => saveTask.mutate({ id: t.id, status: before }) }),
+    });
+  }
+
   async function removeProject() {
     try {
       await deleteProject.mutateAsync(project.id);
-      toast("Project deleted");
+      toast("Board deleted");
       navigate("/projects", { replace: true });
     } catch {
       setDeleting(false);
     }
   }
 
-  if (projectQuery.isPending) return <div className="flex justify-center py-16 text-muted"><Spinner /></div>;
-  if (projectQuery.error) return <ErrorText error={projectQuery.error} />;
+  if (projectQuery.isPending) return <div className="flex h-full items-center justify-center text-white"><Spinner /></div>;
+  if (projectQuery.error) return <div className="p-6"><ErrorText error={projectQuery.error} /></div>;
   if (!project) {
     return (
-      <EmptyState title="Project not found" action={<Link to="/projects" className="font-medium text-accent">Back to projects</Link>}>
-        It may have been deleted, or the link is wrong.
-      </EmptyState>
+      <div className="flex h-full items-center justify-center bg-surface p-6">
+        <EmptyState title="Board not found" action={<Link to="/projects" className="font-medium text-accent">Back to boards</Link>}>
+          It may have been deleted, or the link is wrong.
+        </EmptyState>
+      </div>
     );
   }
 
@@ -110,138 +126,129 @@ export function ProjectDetail() {
   const doneCount = allTasks.filter((t) => t.status === "done").length;
   const openTask = openTaskId && openTaskId !== "new" ? allTasks.find((t) => t.id === openTaskId) : null;
   const projectDue = dueInfo(project.due_date, project.status === "done");
+  const people = [...new Set([project.owner_id, ...allTasks.map((t) => t.assignee_id)].filter(Boolean))];
+  const headBtn = "inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-white hover:bg-white/20";
 
   return (
-    <>
-      <Link to="/projects" className="mb-3 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-        <ArrowLeftIcon className="size-4" />Projects
-      </Link>
-
+    <div className="relative flex h-full flex-col">
       {/* ── header ── */}
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight">{project.title}</h1>
-          <p className="mt-0.5 text-muted">
-            {client?.name ?? "No client"}
-            {projectDue && project.status !== "done" && (
-              <> · <span className={dueToneClass[projectDue.tone]}>
-                {projectDue.tone === "overdue" ? projectDue.text
-                  : `Due ${["Today", "Tomorrow"].includes(projectDue.text) ? projectDue.text.toLowerCase() : projectDue.text}`}
-              </span></>
-            )}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Link
-            to={`/projects/${project.id}/report`}
-            className="inline-flex h-8 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-xs font-medium hover:bg-surface-2"
-          >
-            <FileIcon className="size-4" />Report
-          </Link>
-          <Button variant="secondary" size="sm" onClick={() => setEditing(true)}><PencilIcon className="size-4" />Edit</Button>
-          <Button variant="secondary" size="sm" onClick={() => setDeleting(true)} aria-label="Delete project" title="Delete project">
-            <TrashIcon className="size-4" />
-          </Button>
-        </div>
-      </div>
+      <header className="glass-bar flex shrink-0 flex-wrap items-center gap-1.5 px-3 py-2 md:px-4">
+        <Link to="/projects" className={headBtn} aria-label="All boards" title="All boards"><ArrowLeftIcon className="size-4" /></Link>
+        <h1 className="on-backdrop mr-1 truncate text-lg font-bold" style={{ color: "#fff" }}>{project.title}</h1>
+        <Dropdown
+          label={`View: ${view === "board" ? "Board" : "List"}`}
+          width={160}
+          buttonClassName={headBtn}
+          button={<>{view === "board" ? <BoardIcon className="size-4" /> : <ListIcon className="size-4" />}<ChevronDownIcon className="size-3.5" /></>}
+        >
+          {(close) => (
+            <div className="py-1 text-sm">
+              {[["board", "Board", BoardIcon], ["list", "List", ListIcon]].map(([id, label, Icon]) => (
+                <button key={id} onClick={() => { close(); setParam("view", id === "board" ? "" : id); }}
+                  className={`flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left hover:bg-surface-2 ${view === id ? "font-semibold text-accent" : ""}`}>
+                  <Icon className="size-4" />{label}
+                </button>
+              ))}
+            </div>
+          )}
+        </Dropdown>
 
-      {/* ── summary ── */}
-      <Card className="mb-6 grid grid-cols-2 gap-x-4 gap-y-4 p-4 sm:grid-cols-3 lg:grid-cols-6">
-        <Meta label="Status">
-          <PillSelect label="Project status" options={PROJECT_STATUSES} value={project.status} onChange={(status) => updateProject({ status })} />
-        </Meta>
-        <Meta label="Priority">
-          <PillSelect label="Project priority" options={PRIORITIES} value={project.priority} onChange={(priority) => updateProject({ priority })} />
-        </Meta>
-        <Meta label="Owner">
-          <MemberSelect members={members} value={project.owner_id} onChange={(owner_id) => updateProject({ owner_id })} label="Owner" showName />
-        </Meta>
-        <Meta label="Start">
-          <DateButton value={project.start_date} onChange={(start_date) => updateProject({ start_date })} label="Start date" done />
-        </Meta>
-        <Meta label="Due">
-          <DateButton value={project.due_date} onChange={(due_date) => updateProject({ due_date })} done={project.status === "done"} />
-        </Meta>
-        <Meta label={`Progress · ${doneCount}/${allTasks.length}`}>
-          <div className="pt-2"><ProgressBar done={doneCount} total={allTasks.length} /></div>
-        </Meta>
-        {(project.description || project.budget != null) && (
-          <div className="col-span-full flex flex-wrap gap-x-8 gap-y-2 border-t border-line pt-3">
-            {project.description && <p className="max-w-3xl flex-1 whitespace-pre-line text-muted">{project.description}</p>}
-            {project.budget != null && (
-              <p className="text-muted">Budget <span className="font-medium text-ink">{formatMoney(project.budget)}</span></p>
-            )}
+        <span className="on-backdrop hidden truncate text-sm opacity-90 lg:inline">
+          {client?.name ?? "No client"}
+          {projectDue && project.status !== "done" && <> · {projectDue.tone === "overdue" ? projectDue.text : `Due ${["Today", "Tomorrow"].includes(projectDue.text) ? projectDue.text.toLowerCase() : projectDue.text}`}</>}
+        </span>
+
+        <div className="ml-auto flex items-center gap-1">
+          <div className="mr-1 hidden -space-x-1.5 sm:flex">
+            {people.slice(0, 5).map((id) => (
+              <span key={id} className="rounded-full ring-2 ring-black/30">
+                <Avatar name={memberById.get(id)?.name ?? "?"} src={memberById.get(id)?.avatar_url} size={28} />
+              </span>
+            ))}
           </div>
-        )}
-      </Card>
-
-      {/* ── tabs ── */}
-      <div role="tablist" aria-label="Project sections" className="-mx-4 mb-4 flex gap-1 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0">
-        {[
-          ["tasks", "Tasks", allTasks.length],
-          ["discussion", "Discussion", projectComments.length],
-          ["files", "Files", fileCount],
-          ["activity", "Activity"],
-        ].map(([id, label, count]) => (
-          <button
-            key={id}
-            role="tab"
-            aria-selected={tab === id}
-            onClick={() => setParam("tab", id === "tasks" ? "" : id)}
-            className={`-mb-px shrink-0 border-b-2 px-3 py-2 font-medium transition ${
-              tab === id ? "border-accent text-ink" : "border-transparent text-muted hover:text-ink"
-            }`}
-          >
-            {label}
-            {count > 0 && <span className="ml-1.5 rounded-full bg-surface-2 px-1.5 py-0.5 text-xs text-muted">{count}</span>}
+          <button onClick={() => setShowDetails((v) => !v)} aria-pressed={showDetails} title="Project details"
+            className={`${headBtn} ${showDetails ? "bg-white/25" : ""} md:hidden`}>
+            Details
           </button>
-        ))}
-      </div>
+          <button onClick={() => setMineOnly((v) => !v)} aria-pressed={mineOnly} title="Show only my cards"
+            className={`${headBtn} ${mineOnly ? "bg-white/25" : ""}`}>
+            <FilterIcon className="size-4" /><span className="hidden md:inline">{mineOnly ? "Only mine" : "Filter"}</span>
+          </button>
+          <Link to={`/projects/${project.id}/report`} className={headBtn} title="Project report"><FileIcon className="size-4" /><span className="hidden md:inline">Report</span></Link>
+          <button onClick={() => setEditing(true)} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-white/90 px-3 text-sm font-medium text-[#172b4d] hover:bg-white">
+            <PencilIcon className="size-4" />Edit
+          </button>
+          <Dropdown label="Board menu" width={240} buttonClassName={headBtn} button={<DotsIcon />}>
+            {(close) => (
+              <div className="py-1 text-sm">
+                {[
+                  ["discussion", "Discussion", MessageIcon, projectComments.length],
+                  ["files", "Files", PaperclipIcon, fileCount],
+                  ["activity", "Activity", ActivityIcon],
+                ].map(([id, label, Icon, n]) => (
+                  <button key={id} onClick={() => { close(); setParam("tab", id); }} className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left hover:bg-surface-2">
+                    <Icon className="size-4" />{label}{n > 0 && <span className="ml-auto text-xs text-muted">{n}</span>}
+                  </button>
+                ))}
+                <div className="my-1 border-t border-line" />
+                <p className="flex items-center gap-2 px-3 pt-1 pb-1.5 text-xs font-semibold text-muted"><ImageIcon className="size-3.5" />Background</p>
+                <div className="grid grid-cols-4 gap-1.5 px-3 pb-2">
+                  {Object.entries(BACKDROPS).map(([id, b]) => (
+                    <button key={id} title={b.label} aria-label={`Background: ${b.label}`} aria-pressed={backdropId === id}
+                      onClick={() => setBackdrop(project.id, id)}
+                      className={`backdrop h-8 rounded ${backdropId === id ? "ring-2 ring-accent ring-offset-1 ring-offset-surface" : "hover:opacity-80"}`}
+                      style={{ "--backdrop": b.css }} />
+                  ))}
+                </div>
+                <div className="my-1 border-t border-line" />
+                <button onClick={() => { close(); setDeleting(true); }} className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-danger hover:bg-surface-2">
+                  <TrashIcon className="size-4" />Delete board
+                </button>
+              </div>
+            )}
+          </Dropdown>
+        </div>
+      </header>
 
-      {tab === "discussion" && (
-        <div className="max-w-3xl">
-          <CommentThread
-            comments={projectComments}
-            members={members}
-            {...commentHandlers()}
-            placeholder="Share an update or ask the team…"
-            emptyText="No discussion yet. Comments on individual tasks appear on those tasks."
+      {/* ── details: everything about the project, editable in place ── */}
+      {showDetails && <div className="glass-bar mx-3 mt-3 flex shrink-0 flex-wrap items-end gap-x-5 gap-y-2 rounded-lg px-3 py-2 md:mx-4">
+        <Meta label="Status"><PillSelect label="Project status" options={PROJECT_STATUSES} value={project.status} onChange={(status) => updateProject({ status })} /></Meta>
+        <Meta label="Priority"><PillSelect label="Project priority" options={PRIORITIES} value={project.priority} onChange={(priority) => updateProject({ priority })} /></Meta>
+        <Meta label="Owner"><span className="[&_*]:!text-white"><MemberSelect members={members} value={project.owner_id} onChange={(owner_id) => updateProject({ owner_id })} label="Owner" showName /></span></Meta>
+        <Meta label="Start"><span className="[&_*]:!text-white"><DateButton value={project.start_date} onChange={(start_date) => updateProject({ start_date })} label="Start date" done /></span></Meta>
+        <Meta label="Due"><span className="[&_*]:!text-white"><DateButton value={project.due_date} onChange={(due_date) => updateProject({ due_date })} done={project.status === "done"} /></span></Meta>
+        <Meta label={`Progress · ${doneCount}/${allTasks.length}`} wide><div className="pt-1.5 [&_span]:text-white/90"><ProgressBar done={doneCount} total={allTasks.length} /></div></Meta>
+        {project.budget != null && <Meta label="Budget"><span className="text-sm font-medium text-white">{formatMoney(project.budget)}</span></Meta>}
+        {project.description && <p className="w-full text-xs whitespace-pre-line text-white/85 md:w-auto md:max-w-md md:flex-1">{project.description}</p>}
+      </div>}
+
+      {/* ── lists ── */}
+      <div className="min-h-0 flex-1 overflow-auto px-3 pt-3 pb-24 md:px-4">
+        {tasksQuery.isPending ? (
+          <div className="flex justify-center py-10 text-white"><Spinner /></div>
+        ) : tasksQuery.error ? (
+          <ErrorText error={tasksQuery.error} />
+        ) : view === "board" ? (
+          <Kanban
+            columns={TASK_STATUSES}
+            items={tasks}
+            onMove={(t, status) => updateTask(t.id, { status })}
+            renderCard={(t) => (
+              <TaskCard
+                task={t}
+                assignee={memberById.get(t.assignee_id)}
+                comments={commentCounts.get(t.id)}
+                onOpen={() => setParam("task", t.id)}
+                onToggle={() => toggleDone(t)}
+              />
+            )}
+            footer={(col) => <AddCardComposer onAdd={(title) => createTask({ title, status: col.id })} />}
           />
-        </div>
-      )}
-      {tab === "files" && <FilesPanel projectId={projectId} />}
-      {tab === "activity" && (
-        <div className="max-w-3xl">
-          <ActivityPanel projectId={projectId} members={members} tasks={allTasks} onOpenTask={(id) => setParam("task", id)} />
-        </div>
-      )}
-
-      {tab === "tasks" && (
-        <>
-          <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted">
-              <input type="checkbox" checked={mineOnly} onChange={(e) => setMineOnly(e.target.checked)} className="accent-[var(--accent)]" />
-              Only mine
-            </label>
-            <ViewSwitcher views={TASK_VIEWS} value={view} onChange={(v) => setParam("view", v === "list" ? "" : v)} />
-            <Button size="sm" onClick={() => setParam("task", "new")}><PlusIcon className="size-4" />Add task</Button>
-          </div>
-    
-          {tasksQuery.isPending ? (
-            <div className="flex justify-center py-10 text-muted"><Spinner /></div>
-          ) : tasksQuery.error ? (
-            <ErrorText error={tasksQuery.error} />
-          ) : view === "board" ? (
-            <Kanban
-              columns={TASK_STATUSES}
-              items={tasks}
-              onMove={(t, status) => updateTask(t.id, { status })}
-              renderCard={(t) => (
-                <TaskCard task={t} assignee={memberById.get(t.assignee_id)} comments={commentCounts.get(t.id)} onOpen={() => setParam("task", t.id)} />
-              )}
-              footer={(col) => <QuickAdd bordered={false} onAdd={(title) => createTask({ title, status: col.id })} placeholder="Add" />}
-            />
-          ) : (
+        ) : (
+          <div className="mx-auto max-w-5xl rounded-xl bg-surface p-3 shadow-xl md:p-4">
+            <div className="mb-3 flex justify-end">
+              <Button size="sm" onClick={() => setParam("task", "new")}><PlusIcon className="size-4" />Add task</Button>
+            </div>
             <TaskList
               tasks={tasks}
               members={members}
@@ -250,7 +257,40 @@ export function ProjectDetail() {
               onOpen={(id) => setParam("task", id)}
               commentCounts={commentCounts}
             />
-          )}
+          </div>
+        )}
+      </div>
+
+      {/* ── side panel: discussion, files, activity ── */}
+      {panel && (
+        <>
+          <div className="absolute inset-0 z-10 bg-black/20" onClick={() => setParam("tab", "")} />
+          <aside className="absolute inset-y-0 right-0 z-20 flex w-full max-w-[440px] flex-col bg-surface shadow-2xl" aria-label="Board panel">
+            <div className="flex items-center gap-1 border-b border-line px-3 py-2">
+              {[["discussion", "Discussion", projectComments.length], ["files", "Files", fileCount], ["activity", "Activity"]].map(([id, label, n]) => (
+                <button key={id} onClick={() => setParam("tab", id)} aria-pressed={panel === id}
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium ${panel === id ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2"}`}>
+                  {label}{n > 0 && <span className="ml-1 text-xs opacity-70">{n}</span>}
+                </button>
+              ))}
+              <button onClick={() => setParam("tab", "")} aria-label="Close panel" className="ml-auto rounded-md p-1.5 text-muted hover:bg-surface-2"><CloseIcon /></button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-24">
+              {panel === "discussion" && (
+                <CommentThread
+                  comments={projectComments}
+                  members={members}
+                  {...commentHandlers()}
+                  placeholder="Share an update or ask the team…"
+                  emptyText="No discussion yet. Comments on individual tasks appear on those tasks."
+                />
+              )}
+              {panel === "files" && <FilesPanel projectId={projectId} />}
+              {panel === "activity" && (
+                <ActivityPanel projectId={projectId} members={members} tasks={allTasks} onOpenTask={(id) => setParams((p) => { const n = new URLSearchParams(p); n.delete("tab"); n.set("task", id); return n; })} />
+              )}
+            </div>
+          </aside>
         </>
       )}
 
@@ -274,44 +314,101 @@ export function ProjectDetail() {
         onClose={() => setDeleting(false)}
         onConfirm={removeProject}
         busy={deleteProject.isPending}
-        title="Delete project?"
+        title="Delete board?"
       >
         “{project.title}” and its {allTasks.length} {allTasks.length === 1 ? "task" : "tasks"} will be permanently deleted.
       </ConfirmDialog>
-    </>
+    </div>
   );
 }
 
-function Meta({ label, children }) {
+function Meta({ label, children, wide }) {
   return (
-    <div className="min-w-0">
-      <p className="mb-1 text-xs font-medium text-muted">{label}</p>
+    <div className={`min-w-0 ${wide ? "w-40" : ""}`}>
+      <p className="mb-0.5 text-[11px] font-medium text-white/75">{label}</p>
       {children}
     </div>
   );
 }
 
-function TaskCard({ task: t, assignee, comments, onOpen }) {
+function TaskCard({ task: t, assignee, comments, onOpen, onToggle }) {
   const done = t.status === "done";
   const due = dueInfo(t.due_date, done);
-  const priority = byId(PRIORITIES, t.priority);
+  const label = t.status === "blocked" ? ["Blocked", "bg-danger text-white"]
+    : t.priority === "urgent" ? ["Urgent", "bg-danger/85 text-white"]
+    : t.priority === "high" ? ["High", "bg-amber-500 text-[#1d2125]"] : null;
   return (
-    <button onClick={onOpen} className="block w-full p-3 text-left">
-      <p className={`leading-snug ${done ? "text-muted line-through" : "font-medium"}`}>{t.title}</p>
-      <div className="mt-2 flex items-center gap-2 text-xs">
-        <span className="inline-flex items-center gap-1.5 text-muted">
-          <span className="size-2 rounded-full" style={{ background: priority.color }} />{priority.label}
-        </span>
-        <span className="ml-auto flex items-center gap-2">
-          {comments > 0 && (
-            <span className="inline-flex items-center gap-0.5 text-muted" title={`${comments} comments`}>
-              <MessageIcon className="size-3.5" />{comments}
-            </span>
-          )}
-          {due && <span className={dueToneClass[due.tone]}>{due.text}</span>}
-          {assignee && <Avatar name={assignee.name} src={assignee.avatar_url} size={22} />}
-        </span>
+    <div className="group relative">
+      <button
+        onClick={(e) => { e.stopPropagation(); onToggle(); }}
+        aria-label={done ? `Reopen "${t.title}"` : `Mark "${t.title}" as done`}
+        className={`absolute top-2.5 left-2.5 z-10 transition ${done ? "" : "text-faint opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-success"}`}
+      >
+        {done ? <CheckCircleIcon className="size-4" /> : <CircleIcon className="size-4" />}
+      </button>
+      <button onClick={onOpen} className={`block w-full px-3 py-2 text-left transition-[padding] ${done ? "pl-8" : "group-hover:pl-8"}`}>
+        {label && <span className={`mb-1.5 inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold ${label[1]}`}>{label[0]}</span>}
+        <span className={`block leading-snug ${done ? "text-muted" : "text-ink-strong"}`}>{t.title}</span>
+        {(due || comments > 0 || assignee) && (
+          <span className="mt-2 flex items-center gap-2 text-xs text-muted">
+            {due && (
+              <span className={`rounded px-1.5 py-0.5 ${due.tone === "overdue" ? "bg-danger text-white" : due.tone === "soon" ? "bg-amber-500/90 text-[#1d2125]" : done ? "bg-success/20 text-success" : ""}`}>
+                {due.text}
+              </span>
+            )}
+            {comments > 0 && <span className="inline-flex items-center gap-0.5" title={`${comments} comments`}><MessageIcon className="size-3.5" />{comments}</span>}
+            {assignee && <span className="ml-auto"><Avatar name={assignee.name} src={assignee.avatar_url} size={24} /></span>}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+}
+
+/** "+ Add a card" at the foot of a list: opens a small composer; Enter adds, Escape closes. */
+function AddCardComposer({ onAdd }) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const ref = useRef(null);
+
+  async function add(e) {
+    e?.preventDefault();
+    if (!title.trim()) return;
+    setBusy(true);
+    try { await onAdd(title.trim()); setTitle(""); ref.current?.focus(); } catch { /* toast */ } finally { setBusy(false); }
+  }
+
+  if (!open) {
+    return (
+      <div className="mt-1 flex items-center gap-1">
+        <button onClick={() => setOpen(true)} className="flex flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-muted hover:bg-white/10 hover:text-ink-strong">
+          <PlusIcon className="size-4" />Add a card
+        </button>
+        <span className="rounded-lg p-1.5 text-muted" aria-hidden="true"><CardPlusIcon className="size-4" /></span>
       </div>
-    </button>
+    );
+  }
+  return (
+    <form onSubmit={add} className="mt-1 space-y-2">
+      <textarea
+        ref={ref}
+        autoFocus
+        rows={2}
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); add(); }
+          if (e.key === "Escape") { setOpen(false); setTitle(""); }
+        }}
+        placeholder="Enter a title for this card…"
+        aria-label="New card title"
+        className="w-full resize-none rounded-lg bg-card px-3 py-2 text-sm text-ink-strong shadow-sm ring-1 ring-black/10 placeholder:text-faint focus:ring-2 focus:ring-accent focus:outline-none"
+      />
+      <div className="flex items-center gap-1.5">
+        <button type="submit" disabled={!title.trim() || busy} className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-ink hover:brightness-110 disabled:opacity-50">Add card</button>
+        <button type="button" onClick={() => { setOpen(false); setTitle(""); }} aria-label="Cancel" className="rounded-md p-1.5 text-muted hover:bg-white/10"><CloseIcon className="size-4" /></button>
+      </div>
+    </form>
   );
 }

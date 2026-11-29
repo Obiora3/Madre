@@ -38,3 +38,17 @@ export const DownloadIcon = (p) => <Icon {...p}><path d="M12 3v12M7 10l5 5 5-5M5
 export const UploadIcon = (p) => <Icon {...p}><path d="M12 21V9M7 14l5-5 5 5M5 3h14" /></Icon>;
 export const FileIcon = (p) => <Icon {...p}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></Icon>;
 export const SendIcon = (p) => <Icon {...p}><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z" /></Icon>;
+
+// ── Board look ──
+export const GridIcon = (p) => <Icon {...p}><rect x="4" y="4" width="6" height="6" rx="1.5" /><rect x="14" y="4" width="6" height="6" rx="1.5" /><rect x="4" y="14" width="6" height="6" rx="1.5" /><rect x="14" y="14" width="6" height="6" rx="1.5" /></Icon>;
+export const InboxIcon = (p) => <Icon {...p}><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M3 13h5l1.5 2.5h5L16 13h5" /><path d="M8 8h8" /></Icon>;
+export const BellIcon = (p) => <Icon {...p}><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10.3 21a2 2 0 0 0 3.4 0" /></Icon>;
+export const FilterIcon = (p) => <Icon {...p}><path d="M4 6h16M7 12h10M10 18h4" /></Icon>;
+export const DotsIcon = ({ className = "size-[18px]" }) => <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>;
+export const BoardsIcon = (p) => <Icon {...p}><rect x="3" y="5" width="18" height="15" rx="2.5" /><path d="M8 5v15M3 9h18" /><path d="M6 2.5h12" /></Icon>;
+export const ImageIcon = (p) => <Icon {...p}><rect x="3" y="4" width="18" height="16" rx="2.5" /><circle cx="9" cy="10" r="2" /><path d="m4 18 5-5 4 4 3-3 4 4" /></Icon>;
+export const CardPlusIcon = (p) => <Icon {...p}><rect x="3" y="6" width="14" height="14" rx="2.5" /><path d="M7 3h11a3 3 0 0 1 3 3v11" /><path d="M10 10v6M7 13h6" /></Icon>;
+export const CheckCircleIcon = ({ className = "size-[18px]" }) => (
+  <svg viewBox="0 0 24 24" className={className} aria-hidden="true"><circle cx="12" cy="12" r="10" fill="var(--success)" /><path d="m7.5 12.5 3 3 6-6.5" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+);
+export const CircleIcon = ({ className = "size-[18px]" }) => <svg viewBox="0 0 24 24" className={className} aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>;

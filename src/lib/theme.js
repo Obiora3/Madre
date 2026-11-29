@@ -7,7 +7,7 @@ function readTheme() {
     const saved = localStorage.getItem(KEY);
     if (saved === "light" || saved === "dark") return saved;
   } catch {}
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return "dark"; // the board look is dark by default; the theme button switches to light
 }
 
 // Applied before React renders (see main.jsx) to avoid a flash of the wrong theme.
