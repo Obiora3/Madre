@@ -91,8 +91,7 @@ function DepartmentCard({ department: d, people, lead, tasks, capacities, statsF
   const busiest = [...stats].sort((a, b) => b.h - a.h).slice(0, 4);
 
   return (
-    <section className="card glass flex flex-col overflow-hidden">
-      <span className="absolute inset-x-0 top-0 h-1" style={{ background: d.color }} aria-hidden="true" />
+    <section className="card glass flex flex-col">
       <div className="mb-3 flex items-start gap-3">
         <span className="sq !size-10" style={{ background: d.color }}><UsersIcon /></span>
         <div className="min-w-0 flex-1">
