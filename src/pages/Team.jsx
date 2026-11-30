@@ -1,24 +1,34 @@
-// Team, built to the Pane sample: a card per person with open tasks, done this week, workload
-// against weekly capacity and their top open tasks. Below: invite code, roles and workspace name.
+// Team: a card per person with their projects, open and completed tasks, workload against weekly
+// capacity and current work; "View details" opens their projects and completed tasks.
+// Below: invite code, roles and workspace name.
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { Avatar, Button, Card, Field, Input, PageHeader, Spinner } from "../components/ui.jsx";
 import { toast } from "../components/toast.jsx";
-import { dueLabel } from "../components/pane.jsx";
-import { projectColor } from "../lib/constants.js";
+import { Tag, dueLabel } from "../components/pane.jsx";
+import { TASK_STATUSES, byId, projectColor } from "../lib/constants.js";
 import {
-  DEFAULT_CAPACITY, useAllTasks, useCapacities, useMembers, useSetCapacity, useUpdateWorkspace, workloadHours,
+  DEFAULT_CAPACITY, useAllTasks, useCapacities, useLookup, useMembers, useProjects, useSetCapacity, useTeamFocus,
+  useUpdateWorkspace, workloadHours,
 } from "../lib/queries.js";
 import { TeamSettings } from "./settings/TeamSettings.jsx";
+import { MemberDetails } from "./team/MemberDetails.jsx";
+import { hoursText, memberStats } from "./team/memberStats.js";
 
-const WEEK = 7 * 86_400_000;
+const monthAgo = () => new Date(Date.now() - 31 * 86_400_000).toISOString();
 
 export function Team() {
   const { workspace, isAdmin, me } = useAuth();
   const members = useMembers();
   const tasks = useAllTasks();
   const capacities = useCapacities();
+  const projects = useProjects();
+  const projectsById = useLookup(projects);
+  const [since] = useState(monthAgo);
+  const focus = useTeamFocus(since);
+  const [viewing, setViewing] = useState(null); // { member, tab }
+  const statsFor = (m) => memberStats(m, { tasks: tasks.data ?? [], projects: projects.data ?? [], focus: focus.data ?? [] });
   const setCapacity = useSetCapacity();
   const navigate = useNavigate();
   const all = tasks.data ?? [];
@@ -38,35 +48,41 @@ export function Team() {
     <>
       <PageHeader title="Team" subtitle={`${members.data?.length ?? "…"} people · who is working on what`} />
 
-      {members.isPending || tasks.isPending ? (
+      {members.isPending || tasks.isPending || projects.isPending ? (
         <div className="flex justify-center py-16 text-muted"><Spinner /></div>
       ) : (
         <div className="cards-grid">
           {(members.data ?? []).map((m) => {
-            const open = all.filter((t) => t.assignee_id === m.id && t.status !== "done")
-              .sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999"));
-            const doneWeek = all.filter((t) => t.assignee_id === m.id && t.completed_at && Date.parse(t.completed_at) > Date.now() - WEEK).length;
+            const s = statsFor(m);
             const cap = capacities.data?.[m.id] ?? DEFAULT_CAPACITY;
             const h = workloadHours(all, m.id);
-            const pct = cap ? Math.min(100, (h / cap) * 100) : 100;
+            const pct = cap ? Math.min(100, Math.round((h / cap) * 100)) : 100;
+            const barColor = pct > 90 ? "var(--red)" : pct > 70 ? "var(--orange)" : "var(--accent)";
             return (
-              <section key={m.id} className="card glass">
+              <section key={m.id} className="card glass flex flex-col">
                 <div className="mb-3.5 flex items-center gap-3">
-                  <Avatar name={m.name} src={m.avatar_url} size={40} />
+                  <Avatar name={m.name} src={m.avatar_url} size={44} />
                   <div className="min-w-0">
-                    <h3 className="truncate text-sm font-semibold">{m.name}{m.id === me.id && <span className="font-normal text-muted"> (you)</span>}</h3>
+                    <h3 className="truncate text-[15px] font-semibold">{m.name}{m.id === me.id && <span className="font-normal text-muted"> (you)</span>}</h3>
                     <div className="mt-0.5 truncate text-xs text-muted">{m.job_title || (m.role === "admin" ? "Admin" : "Member")}</div>
                   </div>
                 </div>
-                <div className="stats" style={{ marginBottom: 10 }}>
-                  <div className="stat"><div className="k">Open</div><div className="v">{open.length}</div></div>
-                  <div className="stat"><div className="k">Done this week</div><div className="v">{doneWeek}</div></div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="stat !min-w-0"><div className="k">Active projects</div><div className="v" style={{ color: "var(--accent)" }}>{s.activeProjects.length}</div></div>
+                  <div className="stat !min-w-0"><div className="k">Done projects</div><div className="v" style={{ color: "var(--green)" }}>{s.completedProjects.length}</div></div>
+                  <div className="stat !min-w-0">
+                    <div className="k">Open tasks</div>
+                    <div className="v">{s.open.length}{s.overdue > 0 && <small style={{ color: "var(--red)" }}> · {s.overdue} late</small>}</div>
+                  </div>
+                  <div className="stat !min-w-0"><div className="k">Done this week</div><div className="v" style={{ color: "var(--green)" }}>{s.doneThisWeek}</div></div>
                 </div>
-                <div className="kv items-center">
-                  <span>Workload</span>
+
+                <div className="kv mt-3.5 items-center">
+                  <span title={`${h}h of open work committed`}>Capacity · {h}h</span>
                   {isAdmin ? (
                     <span className="flex items-center gap-1">
-                      {h}h /
+                      <b style={{ color: barColor }}>{pct}%</b> of
                       <select
                         className="rounded-md bg-transparent text-xs text-muted hover:text-ink"
                         value={cap}
@@ -76,22 +92,53 @@ export function Team() {
                         {[...new Set([0, 8, 16, 20, 24, 32, 40, 48, cap])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}h</option>)}
                       </select>
                     </span>
-                  ) : <span>{h}h / {cap}h</span>}
+                  ) : <span><b style={{ color: barColor }}>{pct}%</b> of {cap}h</span>}
                 </div>
-                <div className="pbar"><b style={{ width: `${pct}%`, background: pct > 90 ? "var(--red)" : pct > 70 ? "var(--orange)" : "var(--accent)" }} /></div>
-                <div className="mt-2.5">
-                  {open.slice(0, 3).map((t) => (
-                    <button key={t.id} className="ev w-full text-left" style={{ borderColor: projectColor(t.project_id) }} onClick={() => navigate(`/tasks?task=${t.id}`)}>
-                      <span className="truncate">{t.title}</span><span className="tm">{dueLabel(t.due_date)}</span>
-                    </button>
-                  ))}
-                  {!open.length && <div className="empty">No open tasks</div>}
+                <div className="pbar"><b style={{ width: `${pct}%`, background: barColor }} /></div>
+
+                <div className="mt-3 mb-1 text-[11px] font-semibold text-muted">Current work</div>
+                <div className="flex-1">
+                  {s.open.slice(0, 3).map((t) => {
+                    const status = byId(TASK_STATUSES, t.status);
+                    return (
+                      <button key={t.id} className="flex w-full items-center gap-2.5 border-b border-line py-2 text-left last:border-b-0 hover:opacity-80" onClick={() => navigate(`/tasks?task=${t.id}`)}>
+                        <span className="size-2 shrink-0 rounded-full" style={{ background: projectColor(t.project_id) }} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13px] font-semibold">{t.title}</span>
+                          <span className="block truncate text-[11px] text-muted">{projectsById.get(t.project_id)?.title ?? "Project"}{t.due_date ? ` · ${dueLabel(t.due_date)}` : ""}</span>
+                        </span>
+                        <Tag label={status.label} color={status.color} />
+                      </button>
+                    );
+                  })}
+                  {s.open.length > 3 && (
+                    <button className="mt-1 text-xs text-muted hover:text-ink" onClick={() => setViewing({ member: m, tab: "tasks" })}>+{s.open.length - 3} more</button>
+                  )}
+                  {!s.open.length && <div className="empty">No open tasks</div>}
+                </div>
+
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3">
+                  <span className="flex min-w-0 flex-col items-start gap-1">
+                    <Tag label={m.role === "admin" ? "Admin" : "Member"} color={m.role === "admin" ? "var(--purple)" : "var(--muted)"} />
+                    <span className="text-[10px] text-muted" title="Focus time this week">{hoursText(s.focusHoursWeek)} focus this week</span>
+                  </span>
+                  <button className="btn sm shrink-0" onClick={() => setViewing({ member: m, tab: "projects" })}>View details →</button>
                 </div>
               </section>
             );
           })}
         </div>
       )}
+
+      <MemberDetails
+        open={Boolean(viewing)}
+        member={viewing?.member}
+        stats={viewing ? statsFor(viewing.member) : null}
+        projectsById={projectsById}
+        isMe={viewing?.member.id === me.id}
+        initialTab={viewing?.tab}
+        onClose={() => setViewing(null)}
+      />
 
       <h2 className="mt-8 mb-3 text-base font-semibold">Members and access</h2>
       <div className="max-w-3xl space-y-6">
