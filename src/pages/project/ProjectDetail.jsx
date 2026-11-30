@@ -5,13 +5,14 @@ import { Avatar, Button, Card, EmptyState, ErrorText, Spinner } from "../../comp
 import { ConfirmDialog, DateButton, MemberSelect, PillSelect, ProgressBar, ViewSwitcher } from "../../components/controls.jsx";
 import { Kanban } from "../../components/Kanban.jsx";
 import { CommentThread } from "../../components/Comments.jsx";
-import { ArrowLeftIcon, BoardIcon, FileIcon, ListIcon, MessageIcon, PencilIcon, PlusIcon, TrashIcon } from "../../components/icons.jsx";
+import { ArrowLeftIcon, BoardIcon, FileIcon, LayersIcon, ListIcon, MessageIcon, PencilIcon, PlusIcon, TrashIcon } from "../../components/icons.jsx";
+import { ApplyTemplateDialog } from "../../components/TaskTemplates.jsx";
 import { toast } from "../../components/toast.jsx";
 import { PRIORITIES, PROJECT_STATUSES, TASK_STATUSES, byId } from "../../lib/constants.js";
 import { dueInfo, dueToneClass, formatMoney } from "../../lib/format.js";
 import {
   useClients, useComments, useDeleteComment, useDeleteProject, useDeleteTask, useFiles, useLookup, useMembers, useProject,
-  useSaveComment, useSaveProject, useSaveTask, useTasks,
+  useSaveComment, useSaveProject, useSaveTask, useTaskTemplates, useTasks,
 } from "../../lib/queries.js";
 import { ActivityPanel } from "./ActivityPanel.jsx";
 import { FilesPanel } from "./FilesPanel.jsx";
@@ -53,6 +54,8 @@ export function ProjectDetail() {
   const saveComment = useSaveComment(projectId);
   const deleteComment = useDeleteComment(projectId);
   const fileCount = useFiles(projectId).data?.length;
+  const templates = useTaskTemplates();
+  const [applying, setApplying] = useState(false);
 
   const project = projectQuery.data;
   const allTasks = tasksQuery.data ?? [];
@@ -224,8 +227,14 @@ export function ProjectDetail() {
               Only mine
             </label>
             <ViewSwitcher views={TASK_VIEWS} value={view} onChange={(v) => setParam("view", v === "list" ? "" : v)} />
+            {templates.data !== null && (
+              <button className="btn sm" onClick={() => setApplying(true)} title="Add a ready-made list of tasks">
+                <LayersIcon className="size-4" />From template
+              </button>
+            )}
             <Button size="sm" onClick={() => setParam("task", "new")}><PlusIcon className="size-4" />Add task</Button>
           </div>
+          <ApplyTemplateDialog open={applying} project={project} templates={templates.data ?? []} onClose={() => setApplying(false)} />
     
           {tasksQuery.isPending ? (
             <div className="flex justify-center py-10 text-muted"><Spinner /></div>

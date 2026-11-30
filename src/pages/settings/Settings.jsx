@@ -16,7 +16,8 @@ import { ACCENTS, WALLPAPERS, setAppearance, useAppearance } from "../../lib/app
 import { endFocus, mmss, remainingSeconds, startFocus, useFocus, useTick } from "../../lib/focus.js";
 import { TASK_STATUSES, byId } from "../../lib/constants.js";
 import { formatPhone, normalisePhone } from "../../lib/phone.js";
-import { useMembers, useLookup, useUpdateProfile } from "../../lib/queries.js";
+import { useDeleteTaskTemplate, useMembers, useLookup, useSaveTaskTemplate, useTaskTemplates, useUpdateProfile } from "../../lib/queries.js";
+import { STARTER_TEMPLATES, TemplateEditor, templateSummary } from "../../components/TaskTemplates.jsx";
 import { supabase, unwrap } from "../../lib/supabase.js";
 
 const SECTIONS = [
@@ -24,6 +25,7 @@ const SECTIONS = [
   { id: "notifications", label: "Notifications", icon: BellIcon, color: "#ec4899" },
   { id: "appearance", label: "Appearance", icon: PaletteIcon, color: "#8b5cf6" },
   { id: "focus", label: "Focus", icon: TimerIcon, color: "#f97316" },
+  { id: "templates", label: "Task templates", icon: LayersIcon, color: "#6366f1" },
   { id: "data", label: "Data", icon: DatabaseIcon, color: "#14b8a6" },
 ];
 
@@ -66,6 +68,7 @@ export function Settings() {
           <NotificationsSection />
           <AppearanceSection />
           <FocusSection />
+          <TemplatesSection />
           <DataSection />
         </div>
       </div>
@@ -336,6 +339,88 @@ function FocusSection() {
           ? <Button size="sm" onClick={() => startFocus(a.session)}><PlayIcon className="ic xs" />Start</Button>
           : <Button size="sm" variant="secondary" onClick={() => endFocus(false)}>End session</Button>}
       </div>
+    </section>
+  );
+}
+
+/** Reusable lists of tasks; add one to a project from its page (From template). */
+function TemplatesSection() {
+  const { me, isAdmin } = useAuth();
+  const templates = useTaskTemplates();
+  const save = useSaveTaskTemplate();
+  const remove = useDeleteTaskTemplate();
+  const [editing, setEditing] = useState(null); // template, or {} for new
+  const [deleting, setDeleting] = useState(null);
+  const canEdit = (t) => isAdmin || t.created_by === me.id;
+
+  async function addStarters() {
+    try {
+      for (const t of STARTER_TEMPLATES) await save.mutateAsync(t);
+      toast(`Added ${STARTER_TEMPLATES.length} starter templates`);
+    } catch (err) {
+      toast(`Couldn't add them: ${err.message}`, "error");
+    }
+  }
+
+  return (
+    <section className="glass card" id="sec-templates">
+      <div className="card-h">
+        <div><h3>Task templates</h3><div className="sub">Reusable lists of tasks. Add one to a project from its page with From template.</div></div>
+        {templates.data && <Button size="sm" onClick={() => setEditing({})}><PlusIcon className="ic xs" />New template</Button>}
+      </div>
+
+      {templates.isPending ? null : templates.data === null ? (
+        <p className="text-sm text-muted">Task templates need a database update: run supabase/migrations/20261205000000_v3_task_templates.sql in Supabase.</p>
+      ) : templates.error ? (
+        <ErrorText error={templates.error} />
+      ) : !templates.data.length ? (
+        <div className="srow">
+          <Sq icon={LayersIcon} color="#6366f1" />
+          <div className="grow">
+            <div className="t">No templates yet</div>
+            <div className="d">Start with two common agency workflows (Social media campaign, Media plan), or make your own.</div>
+          </div>
+          <Button size="sm" variant="secondary" onClick={addStarters} loading={save.isPending}>Add starter templates</Button>
+        </div>
+      ) : (
+        templates.data.map((t) => (
+          <div key={t.id} className="srow">
+            <Sq icon={LayersIcon} color="#6366f1" />
+            <div className="grow">
+              <div className="t">{t.name}</div>
+              <div className="d">{templateSummary(t)}{t.description ? ` · ${t.description}` : ""}</div>
+            </div>
+            {canEdit(t) ? (
+              <div className="flex shrink-0 gap-1.5">
+                <Button size="sm" variant="secondary" onClick={() => setEditing(t)}>Edit</Button>
+                <Button size="sm" variant="ghost" className="text-danger" onClick={() => setDeleting(t)} aria-label={`Delete ${t.name}`}>Delete</Button>
+              </div>
+            ) : <Button size="sm" variant="secondary" onClick={() => setEditing({ ...t, id: undefined, name: `${t.name} (copy)` })}>Copy</Button>}
+          </div>
+        ))
+      )}
+
+      <TemplateEditor open={Boolean(editing)} template={editing?.id || editing?.name ? editing : null} onClose={() => setEditing(null)} />
+      <Modal
+        open={Boolean(deleting)}
+        onClose={() => setDeleting(null)}
+        title="Delete template?"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setDeleting(null)}>Cancel</Button>
+            <Button
+              variant="danger"
+              loading={remove.isPending}
+              onClick={async () => {
+                try { await remove.mutateAsync(deleting.id); toast("Template deleted"); } catch (err) { toast(err.message, "error"); }
+                setDeleting(null);
+              }}
+            >Delete</Button>
+          </>
+        }
+      >
+        <p className="text-muted">“{deleting?.name}” will be deleted. Tasks already added to projects from it stay as they are.</p>
+      </Modal>
     </section>
   );
 }

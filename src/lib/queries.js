@@ -581,3 +581,69 @@ export function useTeamFocus(sinceISO) {
 export const workloadHours = (tasks, memberId) =>
   tasks.filter((t) => t.assignee_id === memberId && t.status !== "done")
     .reduce((sum, t) => sum + ({ urgent: 6, high: 5 }[t.priority] ?? 3), 0);
+
+// ── task templates ───────────────────────────────────────────────────────────
+
+/** Task templates in this workspace. null (not an error) before the task-templates database update. */
+export function useTaskTemplates() {
+  return useQuery({
+    queryKey: ["task-templates"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("task_templates").select("*").order("name");
+      if (error) { if (missingTable(error)) return null; throw error; }
+      return data;
+    },
+  });
+}
+
+export function useSaveTaskTemplate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...fields }) =>
+      id
+        ? unwrap(supabase.from("task_templates").update(fields).eq("id", id).select().single())
+        : unwrap(supabase.from("task_templates").insert(fields).select().single()),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["task-templates"] }),
+  });
+}
+
+export function useDeleteTaskTemplate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => unwrap(supabase.from("task_templates").delete().eq("id", id)),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["task-templates"] }),
+  });
+}
+
+/**
+ * Adds a template's tasks to a project, after its existing tasks. Due dates are start + offset_days.
+ * One person can be given all of them. No assignment alerts here, so a 10-task template doesn't
+ * send 10 messages; the bell still shows "gave you a new task" for each.
+ */
+export function useApplyTaskTemplate() {
+  const queryClient = useQueryClient();
+  const { me, workspace } = useAuth();
+  return useMutation({
+    mutationFn: async ({ template, projectId, startDate, assigneeId }) => {
+      const last = await unwrap(supabase.from("tasks").select("position").eq("project_id", projectId).order("position", { ascending: false }).limit(1));
+      const base = last[0]?.position ?? 0;
+      const [y, m, d] = startDate.split("-").map(Number);
+      const dueOn = (offset) => {
+        if (offset === null || offset === undefined || offset === "") return null;
+        const date = new Date(Date.UTC(y, m - 1, d + Number(offset)));
+        return date.toISOString().slice(0, 10);
+      };
+      const rows = (template.items ?? []).filter((i) => i.title?.trim()).map((item, i) => ({
+        workspace_id: workspace.id, project_id: projectId, created_by: me.id,
+        title: item.title.trim(), description: item.description?.trim() || null,
+        priority: item.priority || "medium", status: "todo", due_date: dueOn(item.offset_days),
+        assignee_id: assigneeId || null, position: base + i + 1,
+      }));
+      if (!rows.length) return [];
+      return unwrap(supabase.from("tasks").insert(rows).select());
+    },
+    onSettled: (_rows, _err, { projectId }) => {
+      for (const k of [keys.tasks(projectId), ["tasks"], keys.projects, ["activity"]]) queryClient.invalidateQueries({ queryKey: k });
+    },
+  });
+}
