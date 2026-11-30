@@ -39,7 +39,8 @@ export function ProjectReport() {
       members: membersQuery.data,
       periodId,
     });
-    return { report, html: renderReportHtml(report, { brand: workspace.name }) };
+    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+    return { report, html: renderReportHtml(report, { brand: workspace.name, accent: accent || undefined }) };
   }, [loading, error, project, clients, tasksQuery.data, activityQuery.data, commentsQuery.data, membersQuery.data, periodId, workspace.name]);
 
   // Grow the iframe to its content so the page scrolls, not the frame.
@@ -89,14 +90,14 @@ export function ProjectReport() {
         </Button>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-line bg-white shadow-sm">
+      <div className="glass overflow-hidden rounded-[22px] p-1.5">
         <iframe
           ref={frameRef}
           title={`${project.title} report`}
           srcDoc={html}
           onLoad={fit}
           style={{ height }}
-          className="block w-full border-0"
+          className="block w-full rounded-[17px] border-0"
         />
       </div>
       <p className="mt-2 text-xs text-faint">

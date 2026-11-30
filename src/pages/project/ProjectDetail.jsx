@@ -134,7 +134,7 @@ export function ProjectDetail() {
         <div className="flex gap-2">
           <Link
             to={`/projects/${project.id}/report`}
-            className="inline-flex h-8 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-xs font-medium hover:bg-surface-2"
+            className="btn sm"
           >
             <FileIcon className="size-4" />Report
           </Link>

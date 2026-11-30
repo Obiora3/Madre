@@ -80,7 +80,7 @@ export function FilesPanel({ projectId }) {
       ) : files.length === 0 && uploading.length === 0 ? (
         <p className="text-center text-sm text-muted">No files yet. Briefs, artwork and contracts for this project belong here.</p>
       ) : (
-        <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+        <ul className="glass divide-y divide-line overflow-hidden rounded-[22px]">
           {uploading.map((name, i) => (
             <li key={`up-${i}`} className="flex items-center gap-3 px-3 py-2.5 text-muted">
               <span className="flex size-10 items-center justify-center"><Spinner className="size-4" /></span>

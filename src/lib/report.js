@@ -148,15 +148,19 @@ const esc = (v) => String(v ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt
 const when = (ts) => new Date(ts).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const dueText = (iso) => (iso ? formatDate(iso, { year: false }) : "—");
 
+// Same reds, ambers and greens as the app (see --red / --orange / --green and .prio in pane.css).
 const TONES = {
-  good: { fg: "#047857", bg: "#ecfdf5", icon: "✓" },
-  warning: { fg: "#b45309", bg: "#fffbeb", icon: "!" },
-  critical: { fg: "#b91c1c", bg: "#fef2f2", icon: "!" },
-  neutral: { fg: "#4b5563", bg: "#f3f4f6", icon: "‖" },
+  good: { fg: "#15803d", bg: "rgba(34,197,94,.10)", icon: "✓" },
+  warning: { fg: "#b45309", bg: "rgba(245,158,11,.12)", icon: "!" },
+  critical: { fg: "#dc2626", bg: "rgba(239,68,68,.10)", icon: "!" },
+  neutral: { fg: "#2d3137", bg: "rgba(0,0,0,.045)", icon: "‖" },
 };
 
+const initials = (name) => String(name ?? "?").trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
+
+/** The app's tag: a soft chip with a coloured dot (.tag in pane.css). */
 function pill(option) {
-  return `<span class="pill" style="background:${option.color}">${esc(option.label)}</span>`;
+  return `<span class="tag"><i style="background:${option.color}"></i>${esc(option.label)}</span>`;
 }
 
 function taskList(title, tasks, { showCompleted = false, empty } = {}, memberName) {
@@ -188,75 +192,119 @@ function weeklyChart(weeks) {
 </figure>`;
 }
 
-export function renderReportHtml(r, { brand = "Madre" } = {}) {
+export function renderReportHtml(r, { brand = "Madre", accent = "#3b82f6" } = {}) {
+  if (!/^#[0-9a-f]{3,8}$|^rgb/i.test(accent)) accent = "#3b82f6";
   const status = byId(PROJECT_STATUSES, r.project.status);
   const priority = byId(PRIORITIES, r.project.priority);
   const tone = TONES[r.health.tone];
   const periodText = r.period.days ? `${formatDate(r.period.start, { year: true })} – ${formatDate(r.period.end, { year: true })}` : `Since ${formatDate(r.period.start, { year: true })}`;
   const name = r.memberName;
+  const late = r.project.status !== "done" && r.daysLeft !== null && r.daysLeft < 0 ? `${Math.abs(r.daysLeft)} day${Math.abs(r.daysLeft) === 1 ? "" : "s"} late` : "";
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(r.project.title)} – project report</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-  :root { --ink:#1b1b2b; --muted:#6b6b80; --faint:#9a9aae; --line:#e4e4ec; --soft:#f6f6f9; --accent:#4f46e5; }
+  /* Matches the app (index.css tokens + pane.css): Inter, 22px cards, 16px stat tiles, soft tags. */
+  :root { --ink:#15171a; --ink-2:#2d3137; --muted:#6b717b; --faint:#a1a6ae; --line:rgba(0,0,0,.08); --soft:rgba(0,0,0,.045);
+    --accent:${accent}; --green:#22c55e; --red:#dc2626; --radius:22px;
+    --shadow:0 1px 2px rgba(30,40,60,.04), 0 8px 24px rgba(30,40,60,.06); }
   * { box-sizing:border-box; }
-  body { margin:0; background:#fff; color:var(--ink); font:14px/1.5 Inter, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-  main { max-width:960px; margin:0 auto; padding:32px 24px 48px; }
-  header.top { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; border-bottom:3px solid var(--accent); padding-bottom:16px; margin-bottom:20px; }
-  .brand { font-weight:800; color:#1e2a78; font-size:13px; letter-spacing:.04em; text-transform:uppercase; }
-  h1 { font-size:24px; line-height:1.25; margin:4px 0 2px; }
-  h2 { font-size:15px; margin:28px 0 10px; }
-  h3 { font-size:13px; margin:0 0 8px; }
+  body { margin:0; background:#f4f5f7; color:var(--ink); font:14px/1.5 "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing:antialiased; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  main { max-width:960px; margin:0 auto; padding:28px 24px 40px; }
+  .hero { position:relative; overflow:hidden; background:#fff; border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow);
+    padding:22px 24px 18px; margin-bottom:12px; }
+  .hero::before { content:""; position:absolute; inset:0; pointer-events:none;
+    background:radial-gradient(110% 130% at 100% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 55%),
+               radial-gradient(70% 90% at 0% 100%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 60%); }
+  .hero > * { position:relative; }
+  .hero-top { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  .brand { display:inline-flex; align-items:center; gap:10px; font-size:12px; color:var(--muted); }
+  .brand b { color:var(--ink); font-weight:600; }
+  .brand .sep { margin:0 6px; color:var(--faint); }
+  .mark { width:30px; height:30px; border-radius:10px; display:grid; place-items:center; color:#fff; font-size:12px; font-weight:700;
+    background:linear-gradient(160deg, color-mix(in srgb, var(--accent) 75%, white), var(--accent));
+    box-shadow:0 4px 14px color-mix(in srgb, var(--accent) 30%, transparent), inset 0 1px 0 rgba(255,255,255,.35); }
+  .period { display:inline-flex; align-items:center; flex-wrap:wrap; gap:6px 8px; font-size:12px; color:var(--muted); }
+  .period .range { white-space:nowrap; }
+  .chip { white-space:nowrap; padding:4px 10px; border-radius:999px; font-weight:600; font-size:11px; color:var(--accent);
+    background:color-mix(in srgb, var(--accent) 12%, white); border:1px solid color-mix(in srgb, var(--accent) 22%, transparent); }
+  h1 { font-size:34px; font-weight:700; letter-spacing:-1px; line-height:1.15; margin:22px 0 0; }
+  .for { margin:6px 0 0; font-size:14px; color:var(--muted); }
+  .for b { color:var(--ink-2); font-weight:600; }
+  .facts { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px; margin-top:20px; }
+  .fact { background:rgba(255,255,255,.7); border:1px solid var(--line); border-radius:14px; padding:10px 12px; min-width:0; }
+  .fact.wide { grid-column:span 2; }
+  .fact .k { font-size:11px; font-weight:500; color:var(--muted); margin-bottom:5px; }
+  .fact .v { display:flex; align-items:center; gap:7px; font-size:13px; font-weight:600; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .fact .note { font-size:11px; margin-top:3px; }
+  .fact .arrow { color:var(--faint); font-weight:400; }
+  .av { width:22px; height:22px; border-radius:50%; flex:none; display:grid; place-items:center; font-size:9px; font-weight:700; color:#fff;
+    background:linear-gradient(160deg, color-mix(in srgb, var(--accent) 70%, white), var(--accent)); }
+  .generated { margin-top:14px; font-size:11px; color:var(--faint); text-align:right; }
+  @media (max-width:520px) {
+    .hero { padding:16px 16px 14px; }
+    .facts { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+    .fact.wide, .fact.owner { grid-column:span 2; }
+    h1 { font-size:26px; margin-top:16px; }
+  }
+  h2 { font-size:14px; font-weight:600; margin:28px 0 10px; padding:0 4px; }
+  h3 { font-size:14px; font-weight:600; margin:0 0 10px; }
   .muted { color:var(--muted); } .small { font-size:12px; }
-  .meta { margin-left:auto; text-align:right; font-size:12px; color:var(--muted); }
-  .pill { display:inline-block; color:#fff; font-size:11px; font-weight:600; padding:2px 8px; border-radius:6px; white-space:nowrap; }
-  .facts { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:13px; color:var(--muted); margin-top:8px; }
-  .facts b { color:var(--ink); font-weight:600; }
-  .health { display:flex; gap:12px; align-items:flex-start; border-radius:12px; padding:14px 16px; }
-  .health .icon { flex:none; width:26px; height:26px; border-radius:50%; color:#fff; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:14px; }
-  .health strong { display:block; font-size:15px; }
-  .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(110px, 1fr)); gap:10px; margin-top:14px; }
-  .card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; break-inside:avoid; }
-  .stat .label { font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
-  .stat .value { font-size:24px; font-weight:700; line-height:1.2; margin-top:2px; font-variant-numeric:tabular-nums; }
-  .stat .sub { font-size:12px; color:var(--faint); }
+  .tag { display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:8px; font-size:11px; font-weight:600;
+    background:var(--soft); color:var(--ink-2); white-space:nowrap; vertical-align:middle; }
+  .tag i { width:6px; height:6px; border-radius:50%; flex:none; }
+  .health { display:flex; gap:12px; align-items:flex-start; border-radius:16px; padding:14px 16px; border:1px solid var(--line); }
+  .health .icon { flex:none; width:26px; height:26px; border-radius:50%; color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; font-size:13px; }
+  .health strong { display:block; font-size:15px; font-weight:600; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px; margin-top:12px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:16px; box-shadow:var(--shadow); break-inside:avoid; }
+  .card.stat { border-radius:16px; padding:12px 14px; }
+  .stat .label { font-size:11px; font-weight:500; color:var(--muted); }
+  .stat .value { font-size:22px; font-weight:700; letter-spacing:-.3px; line-height:1.2; margin-top:3px; font-variant-numeric:tabular-nums; }
+  .stat .sub { font-size:11px; color:var(--faint); margin-top:2px; }
   .progress { height:6px; background:var(--soft); border-radius:3px; margin-top:8px; overflow:hidden; }
-  .progress div { height:100%; background:#10b981; border-radius:3px; }
-  .two { display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:12px; }
+  .progress div { height:100%; background:var(--green); border-radius:3px; }
+  .two { display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:10px; }
   .list ul { list-style:none; margin:0; padding:0; }
-  .list li { padding:7px 0; border-top:1px solid var(--line); }
+  .list li { padding:8px 0; border-top:1px solid var(--line); }
   .list li:first-child { border-top:0; padding-top:0; }
   .list .t { display:block; font-weight:600; font-size:13px; }
-  .list .m { display:block; font-size:12px; color:var(--muted); }
+  .list .m { display:block; font-size:11px; color:var(--muted); margin-top:2px; }
   .count { color:var(--faint); font-weight:500; }
   .empty, .more { color:var(--faint); font-size:12px; margin:0; }
   .chart { margin:0; }
-  .plot { position:relative; display:flex; align-items:flex-end; gap:2px; border-bottom:1px solid var(--line); margin-left:24px; }
+  .plot { position:relative; display:flex; align-items:flex-end; gap:4px; border-bottom:1px solid var(--line); margin-left:24px; }
   .grid { position:absolute; left:0; right:0; border-top:1px dashed var(--line); z-index:0; }
   .grid span { position:absolute; left:-24px; top:-8px; font-size:10px; color:var(--faint); width:20px; text-align:right; }
-  .col { position:relative; z-index:1; flex:1; height:100%; display:flex; align-items:flex-end; justify-content:center; cursor:default; }
-  .col:hover { background:rgba(79,70,229,.06); }
-  .bar { width:min(60%, 36px); background:var(--accent); border-radius:4px 4px 0 0; }
-  .col.current .bar { background:repeating-linear-gradient(45deg, var(--accent) 0 4px, #8b85f0 4px 8px); }
+  .col { position:relative; z-index:1; flex:1; height:100%; display:flex; align-items:flex-end; justify-content:center; cursor:default; border-radius:8px 8px 0 0; }
+  .col:hover { background:var(--soft); }
+  .bar { width:min(60%, 36px); background:var(--accent); border-radius:6px 6px 0 0; }
+  .col.current .bar { background:repeating-linear-gradient(45deg, var(--accent) 0 4px, color-mix(in srgb, var(--accent) 45%, white) 4px 8px); }
   .axis { width:calc(100% - 24px); margin-left:24px; border-collapse:collapse; table-layout:fixed; }
-  .axis td { text-align:center; font-size:10px; color:var(--muted); padding-top:4px; }
+  .axis td { text-align:center; font-size:10px; color:var(--muted); padding-top:6px; }
   .axis .vals td { font-size:12px; font-weight:600; color:var(--ink); padding-top:0; }
-  figcaption { font-size:11px; color:var(--faint); margin-top:6px; }
-  .table-wrap { overflow-x:auto; }
-  table.data { width:100%; border-collapse:collapse; font-size:12.5px; }
-  table.data th { text-align:left; font-weight:600; color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
-  table.data td { padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
-  table.data td.num { text-align:right; font-variant-numeric:tabular-nums; }
-  .late { color:#b91c1c; font-weight:600; }
+  figcaption { font-size:11px; color:var(--faint); margin-top:8px; }
+  .table-wrap { overflow-x:auto; padding:6px 8px; }
+  table.data { width:100%; border-collapse:collapse; font-size:13px; }
+  table.data th { text-align:left; font-weight:500; color:var(--muted); font-size:11px; padding:8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  table.data td { padding:9px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  table.data tr:last-child td { border-bottom:0; }
+  table.data td.num, table.data th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .late { color:var(--red); font-weight:600; }
   .feed { list-style:none; margin:0; padding:0; }
-  .feed li { display:flex; gap:12px; padding:6px 0; border-top:1px solid var(--line); font-size:13px; }
-  .feed li:first-child { border-top:0; }
+  .feed li { display:flex; gap:12px; padding:8px 0; border-top:1px solid var(--line); font-size:13px; }
+  .feed li:first-child { border-top:0; padding-top:0; }
   .feed time { flex:none; width:118px; color:var(--faint); font-size:12px; }
   .quote { white-space:pre-wrap; margin:2px 0 0; color:var(--ink); }
-  footer { margin-top:36px; padding-top:12px; border-top:1px solid var(--line); font-size:11px; color:var(--faint); }
+  footer { margin-top:32px; padding:12px 4px 0; border-top:1px solid var(--line); font-size:11px; color:var(--faint); }
   @media print {
+    body { background:#fff; }
     main { padding:0; max-width:none; }
+    .card { box-shadow:none; }
     h2 { break-after:avoid; }
     .col:hover { background:none; }
     a { color:inherit; text-decoration:none; }
@@ -264,24 +312,21 @@ export function renderReportHtml(r, { brand = "Madre" } = {}) {
   @page { margin:16mm 14mm; }
 </style></head>
 <body><main>
-  <header class="top">
-    <div>
-      <div class="brand">${esc(brand)} · Project report</div>
-      <h1>${esc(r.project.title)}</h1>
-      <div class="facts">
-        <span>Client <b>${esc(r.client?.name ?? "None")}</b></span>
-        <span>Owner <b>${esc(r.owner)}</b></span>
-        <span>${pill(status)} ${pill(priority)}</span>
-        <span>Start <b>${esc(r.project.start_date ? formatDate(r.project.start_date, { year: true }) : "—")}</b></span>
-        <span>Due <b>${esc(r.project.due_date ? formatDate(r.project.due_date, { year: true }) : "—")}</b></span>
-        ${r.project.budget != null ? `<span>Budget <b>${esc(formatMoney(r.project.budget))}</b></span>` : ""}
-      </div>
+  <header class="hero">
+    <div class="hero-top">
+      <div class="brand"><span class="mark">${esc(initials(brand))}</span><span><b>${esc(brand)}</b><span class="sep">/</span>Project report</span></div>
+      <div class="period"><span class="chip">${esc(r.period.label)}</span><span class="range">${esc(periodText)}</span></div>
     </div>
-    <div class="meta">
-      <div><b>${esc(r.period.label)}</b></div>
-      <div>${esc(periodText)}</div>
-      <div>Generated ${esc(when(r.generatedAt))}</div>
+    <h1>${esc(r.project.title)}</h1>
+    ${r.client?.name ? `<p class="for">for <b>${esc(r.client.name)}</b></p>` : ""}
+    <div class="facts">
+      <div class="fact owner"><div class="k">Owner</div><div class="v"><span class="av">${esc(initials(r.owner))}</span>${esc(r.owner)}</div></div>
+      <div class="fact"><div class="k">Status</div><div class="v">${pill(status)}</div></div>
+      <div class="fact"><div class="k">Priority</div><div class="v">${pill(priority)}</div></div>
+      <div class="fact wide"><div class="k">Timeline</div><div class="v">${esc(r.project.start_date ? formatDate(r.project.start_date, { year: !r.project.due_date }) : "No start")}<span class="arrow">→</span>${esc(r.project.due_date ? formatDate(r.project.due_date, { year: true }) : "No due date")}</div>${late ? `<div class="note late">${late}</div>` : ""}</div>
+      ${r.project.budget != null ? `<div class="fact"><div class="k">Budget</div><div class="v">${esc(formatMoney(r.project.budget))}</div></div>` : ""}
     </div>
+    <div class="generated">Generated ${esc(when(r.generatedAt))}</div>
   </header>
 
   <div class="health" style="background:${tone.bg}">
@@ -293,8 +338,8 @@ export function renderReportHtml(r, { brand = "Madre" } = {}) {
   <div class="cards">
     <div class="card stat"><div class="label">Progress</div><div class="value">${r.progress}%</div><div class="progress"><div style="width:${r.progress}%"></div></div><div class="sub">${r.counts.done} of ${r.counts.total} tasks done</div></div>
     <div class="card stat"><div class="label">Completed</div><div class="value">${r.counts.completedInPeriod}</div><div class="sub">${r.period.days ? `in the ${esc(r.period.label.toLowerCase())}` : "in total"}</div></div>
-    <div class="card stat"><div class="label">Overdue</div><div class="value"${r.counts.overdue ? ' style="color:#b91c1c"' : ""}>${r.counts.overdue}</div><div class="sub">open past due date</div></div>
-    <div class="card stat"><div class="label">Blocked</div><div class="value"${r.counts.blocked ? ' style="color:#b91c1c"' : ""}>${r.counts.blocked}</div><div class="sub">waiting on something</div></div>
+    <div class="card stat"><div class="label">Overdue</div><div class="value"${r.counts.overdue ? ' style="color:var(--red)"' : ""}>${r.counts.overdue}</div><div class="sub">open past due date</div></div>
+    <div class="card stat"><div class="label">Blocked</div><div class="value"${r.counts.blocked ? ' style="color:var(--red)"' : ""}>${r.counts.blocked}</div><div class="sub">waiting on something</div></div>
     <div class="card stat"><div class="label">Due next 7 days</div><div class="value">${r.counts.dueSoon}</div><div class="sub">still open</div></div>
     <div class="card stat"><div class="label">${r.daysLeft !== null && r.daysLeft < 0 ? "Days late" : "Days left"}</div><div class="value">${r.daysLeft === null || r.project.status === "done" ? "—" : Math.abs(r.daysLeft)}</div><div class="sub">${r.project.due_date ? `due ${esc(formatDate(r.project.due_date))}` : "no due date"}</div></div>
   </div>

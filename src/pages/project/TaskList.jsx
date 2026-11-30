@@ -22,16 +22,16 @@ export function TaskList({ tasks, members, onUpdate, onCreate, onOpen, commentCo
             <button
               onClick={() => setCollapsed((c) => ({ ...c, [status.id]: !c[status.id] }))}
               aria-expanded={!isCollapsed}
-              className="mb-1.5 flex items-center gap-2 text-sm font-semibold"
-              style={{ color: status.color }}
+              className="mb-2 flex items-center gap-2 px-1 text-sm font-semibold text-ink"
             >
-              <ChevronRightIcon className={`size-4 transition ${isCollapsed ? "" : "rotate-90"}`} />
+              <ChevronRightIcon className={`size-4 text-muted transition ${isCollapsed ? "" : "rotate-90"}`} />
+              <span className="size-2 rounded-full" style={{ background: status.color }} aria-hidden="true" />
               {status.label}
               <span className="text-xs font-normal text-muted">{rows.length}</span>
             </button>
 
             {!isCollapsed && (
-              <div className="rounded-xl border border-line bg-surface" style={{ borderLeft: `4px solid ${status.color}` }}>
+              <div className="glass overflow-hidden rounded-[22px]">
                 {rows.length > 0 && (
                   <div className={`hidden border-b border-line px-3 py-2 text-xs font-medium text-muted md:grid md:gap-3 ${cols}`}>
                     <span />
