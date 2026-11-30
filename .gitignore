@@ -8,3 +8,7 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 .DS_Store
+
+# V1 import reports contain names and emails
+scripts/v1-import/*.json
+scripts/v1-import/.hashes.sql
