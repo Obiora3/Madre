@@ -14,6 +14,8 @@ import { endFocus, focusedTodaySeconds, mmss, remainingSeconds, startFocus, togg
 import { formatDate, toISODate } from "../lib/format.js";
 import { startOfTodayISO, useCompletedSince, useLookup, useMembers, useMyDay, useMyEvents, useProjects, useSaveAnyTask } from "../lib/queries.js";
 
+const MAX_HOME_TASKS = 5;
+
 const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const PRIO_RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
 const fmtTime = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -45,6 +47,9 @@ export function Home() {
     .sort((a, b) => (a.status === "done") - (b.status === "done") || (PRIO_RANK[a.priority] ?? 2) - (PRIO_RANK[b.priority] ?? 2)),
   [myDay.data, todayKey]);
   const doneToday = mine.filter((t) => t.status === "done").length;
+  // The card shows at most MAX_HOME_TASKS (open ones first); the rest are one click away in Tasks.
+  const shown = mine.slice(0, MAX_HOME_TASKS);
+  const hidden = mine.length - shown.length;
   const overdue = (myDay.data ?? []).filter((t) => t.status !== "done" && t.due_date && t.due_date < todayKey).length;
 
   const meetings = events.data ?? [];
@@ -146,7 +151,7 @@ export function Home() {
             <div className="empty">All clear for today</div>
           ) : (
             <div>
-              {mine.map((t) => {
+              {shown.map((t) => {
                 const done = t.status === "done";
                 return (
                   <div key={t.id} className={`task-row ${done ? "done" : ""}`}>
@@ -164,6 +169,9 @@ export function Home() {
                   </div>
                 );
               })}
+              {hidden > 0 && (
+                <Link className="link mt-2 inline-block" to="/tasks?mine=1">+ {hidden} more {hidden === 1 ? "task" : "tasks"} in Tasks</Link>
+              )}
             </div>
           )}
         </section>
