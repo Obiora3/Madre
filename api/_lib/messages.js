@@ -134,7 +134,9 @@ export function digestMessage({ recipient, sections, base, projectsById }) {
     ["Blocked in your projects", "#dc2626", sections.blocked],
   ].filter(([, , tasks]) => tasks.length);
 
+  const meetings = sections.meetings ?? [];
   const counts = [
+    meetings.length && `${meetings.length} meeting${meetings.length === 1 ? "" : "s"}`,
     sections.overdue.length && `${sections.overdue.length} overdue`,
     sections.today.length && `${sections.today.length} due today`,
     sections.tomorrow.length && `${sections.tomorrow.length} due tomorrow`,
@@ -142,7 +144,16 @@ export function digestMessage({ recipient, sections, base, projectsById }) {
   ].filter(Boolean);
 
   const line = (t) => `${t.title} (${projectsById.get(t.project_id)?.title ?? "project"}, ${formatDue(t.due_date)})`;
-  const bodyHtml = `<p style="margin:0 0 6px">Here's what needs your attention today.</p>
+  const meetingTime = (e) => formatMeetingTime(e.starts_at, e.duration_min).split(", ").slice(1).join(", ");
+  const meetingsHtml = meetings.length ? `
+<p style="margin:20px 0 6px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#0c66e4">Meetings today · ${meetings.length}</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #ececf2;border-radius:10px">
+${meetings.map((e, i) => `<tr><td style="padding:10px 14px;${i ? "border-top:1px solid #ececf2;" : ""}">
+  <span style="font-size:14px;font-weight:600;color:#1b1b2b">${esc(e.title)}</span>
+  <div style="font-size:12px;color:#6b6b80;margin-top:2px">${esc(meetingTime(e))} · ${esc(e.kind || "Meeting")}${e.link ? ` · <a href="${esc(e.link)}" style="color:#0c66e4">Join</a>` : ""}</div>
+</td></tr>`).join("")}
+</table>` : "";
+  const bodyHtml = `<p style="margin:0 0 6px">Here's what needs your attention today.</p>${meetingsHtml}
 ${groups.map(([title, colour, tasks]) => `
 <p style="margin:20px 0 6px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${colour}">${esc(title)} · ${tasks.length}</p>
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #ececf2;border-radius:10px">
@@ -153,8 +164,68 @@ ${tasks.map((t, i) => `<tr><td style="padding:10px 14px;${i ? "border-top:1px so
 </table>`).join("")}`;
 
   return {
-    subject: `Your tasks today: ${counts.join(", ")}`,
+    subject: `Your day: ${counts.join(", ")}`,
     html: layout({ accent: "#4f46e5", label: "Daily summary", greeting: `Good morning ${first},`, bodyHtml, ctaUrl: `${base}/`, ctaLabel: `Open ${brandName()}` }),
-    text: `Good morning ${first},\n\n${groups.map(([title, , tasks]) => `${title}:\n${tasks.map((t) => `- ${line(t)}\n  ${taskUrl(base, t)}`).join("\n")}`).join("\n\n")}\n`,
+    text: `Good morning ${first},\n\n${meetings.length ? `Meetings today:\n${meetings.map((e) => `- ${meetingTime(e)} ${e.title}${e.link ? ` (${e.link})` : ""}`).join("\n")}\n\n` : ""}${groups.map(([title, , tasks]) => `${title}:\n${tasks.map((t) => `- ${line(t)}\n  ${taskUrl(base, t)}`).join("\n")}`).join("\n\n")}\n`,
+  };
+}
+
+// ── meetings ─────────────────────────────────────────────────────────────────
+
+/** "Wed 2 Dec, 10:00–10:30" in the agency's time zone. */
+export function formatMeetingTime(startsAt, durationMin = 30) {
+  const start = new Date(startsAt);
+  const end = new Date(start.getTime() + durationMin * 60_000);
+  const day = start.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: timeZone() });
+  const time = (d) => d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: timeZone() });
+  return `${day}, ${time(start)}–${time(end)}`;
+}
+
+const lengthText = (n) => (n < 60 ? `${n} min` : n % 60 ? `${Math.floor(n / 60)} h ${n % 60} min` : `${n / 60} h`);
+
+const MEETING = {
+  invited: { label: "Meeting invite", accent: "#0c66e4", action: "Open calendar" },
+  updated: { label: "Meeting moved", accent: "#d97706", action: "Open calendar" },
+  cancelled: { label: "Meeting cancelled", accent: "#dc2626", action: "Open calendar" },
+};
+
+/** Invite, change or cancellation of a meeting, for one attendee. */
+export function meetingMessage(change, { event, recipient, actor, attendees = [], base }) {
+  const meta = MEETING[change];
+  const first = recipient.name.split(" ")[0];
+  const who = actor?.name ?? "A teammate";
+  const when = formatMeetingTime(event.starts_at, event.duration_min);
+  const others = attendees.filter((a) => a.id !== recipient.id).map((a) => a.name);
+  const intro = {
+    invited: `${who} invited you to a meeting.`,
+    updated: `${who} changed the time of a meeting you're invited to.`,
+    cancelled: `${who} cancelled a meeting you were invited to.`,
+  }[change];
+  const rows = [
+    ["Meeting", event.title], ["When", when], ["Length", lengthText(event.duration_min ?? 30)], ["Type", event.kind || "Meeting"],
+    ...(event.link && change !== "cancelled" ? [["Join link", event.link]] : []),
+    ["Organiser", who], ...(others.length ? [["Also invited", others.join(", ")]] : []),
+  ];
+  const url = `${base}/calendar`;
+  const subject = { invited: `Invite: ${event.title} · ${when}`, updated: `Moved: ${event.title} · now ${when}`, cancelled: `Cancelled: ${event.title} · ${when}` }[change];
+  const join = event.link && change !== "cancelled"
+    ? `<p style="margin:14px 0 0"><a href="${esc(event.link)}" style="color:${meta.accent};font-weight:700">Join the call &rarr;</a></p>` : "";
+
+  return {
+    subject,
+    html: layout({
+      accent: meta.accent, label: meta.label, greeting: `Hi ${first},`,
+      bodyHtml: `<p style="margin:0">${esc(intro)}</p>${detailsTable(rows)}${join}`,
+      ctaUrl: url, ctaLabel: meta.action,
+    }),
+    text: `Hi ${first},\n\n${intro}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\n${meta.action}: ${url}\n`,
+    // Current template: Madre update {{1}} / Task {{2}} / Project {{3}} / Due {{4}}.
+    whatsappParams: [meta.label, event.title, `${event.kind || "Meeting"} · organised by ${who}`, when],
+    whatsappText: `*${meta.label}*: ${event.title}\n${when}\n${url}`,
+    whatsappDetailed: {
+      params: [first, intro, event.title, event.kind || "Meeting", `Organised by ${who}`,
+        when, "—", snippet(others.length ? `Also invited: ${others.join(", ")}` : event.link || "") || "—"],
+      link: "calendar",
+    },
   };
 }

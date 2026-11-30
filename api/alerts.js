@@ -6,10 +6,17 @@
 // V3: if the recipient is in a focus session, the alert is held (held_alerts) instead of sent.
 // POST /api/alerts  { type: "release" }  — called by the app when the caller's focus session ends —
 // sends everything that was held for them, through the same exactly-once delivery.
+//
+// Meetings: POST /api/alerts { type: "meeting", change: "invited" | "updated" | "cancelled", eventId, added? }
+// sent by the app after a meeting is created or edited, and just before it is deleted. The server reads
+// the meeting and alerts its invited teammates (never the person who made the change); "added" only
+// narrows an invite (or excludes newly added people from a time-change alert) to people actually invited.
 import { adminClient, deliver, must, sendJson } from "./_lib/alerts.js";
-import { appUrl, taskMessage } from "./_lib/messages.js";
+import { isDryRun } from "./_lib/delivery.js";
+import { appUrl, meetingMessage, taskMessage } from "./_lib/messages.js";
 
 const UUID = /^[0-9a-f-]{36}$/i;
+const MEETING_CHANGES = ["invited", "updated", "cancelled"];
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return sendJson(res, 405, { error: "Use POST." });
@@ -22,6 +29,7 @@ export default async function handler(req, res) {
 
     const { type, taskId } = req.body || {};
     if (type === "release") return sendJson(res, 200, await releaseHeld(db, req, auth.user.id));
+    if (type === "meeting") return sendJson(res, ...(await meetingRequest(db, req, auth.user.id, req.body)));
     if (!["assigned", "blocked"].includes(type) || !UUID.test(taskId ?? "")) {
       return sendJson(res, 400, { error: "Expected { type: 'assigned' | 'blocked', taskId } or { type: 'release' }." });
     }
@@ -86,6 +94,65 @@ async function sendTaskAlert(db, req, { type, task, actor, holdIfFocused = true 
   return { sent: results };
 }
 
+// ── meetings ─────────────────────────────────────────────────────────────────
+
+/** Checks a meeting alert request and works out who to tell. Returns [status, body]. */
+async function meetingRequest(db, req, actorId, { change, eventId, added } = {}) {
+  if (!MEETING_CHANGES.includes(change) || !UUID.test(eventId ?? "")) {
+    return [400, { error: "Expected { type: 'meeting', change: 'invited' | 'updated' | 'cancelled', eventId }." }];
+  }
+  const [actor, event] = await Promise.all([
+    must(db.from("members").select("*").eq("id", actorId).maybeSingle()),
+    must(db.from("events").select("*").eq("id", eventId).maybeSingle()),
+  ]);
+  if (!actor || !event || event.workspace_id !== actor.workspace_id) return [404, { error: "Meeting not found." }];
+  const invited = event.attendee_ids ?? [];
+  if (event.created_by !== actor.id && !invited.includes(actor.id)) return [403, { error: "Only the organiser or someone invited can do that." }];
+
+  const addedIds = Array.isArray(added) ? added.filter((id) => UUID.test(String(id))) : [];
+  let recipientIds = invited;
+  if (change === "invited" && addedIds.length) recipientIds = invited.filter((id) => addedIds.includes(id));
+  if (change === "updated") recipientIds = invited.filter((id) => !addedIds.includes(id)); // the newly added get an invite instead
+  recipientIds = recipientIds.filter((id) => id !== actor.id);
+  if (!recipientIds.length) return [200, { sent: [], reason: "Nobody else to tell." }];
+
+  return [200, await sendMeetingAlert(db, req, { change, event, actor, recipientIds })];
+}
+
+/** Alerts each recipient about a meeting (or holds it during their focus) and logs it for the bell. */
+async function sendMeetingAlert(db, req, { change, event, actor, recipientIds, holdIfFocused = true, logActivity = true }) {
+  const everyone = await must(db.from("members").select("*").in("id", [...new Set([...(event.attendee_ids ?? []), ...recipientIds])]));
+  const attendees = everyone.filter((m) => (event.attendee_ids ?? []).includes(m.id) && m.workspace_id === event.workspace_id);
+  const recipients = everyone.filter((m) => recipientIds.includes(m.id) && m.workspace_id === event.workspace_id);
+  const kind = `meeting_${change}`;
+  // Each person hears once per meeting invite, once per new time, and once on cancellation.
+  const dedupeKey = change === "updated" ? `${kind}:${event.id}:${event.starts_at}:${event.duration_min}` : `${kind}:${event.id}`;
+
+  if (logActivity && !isDryRun()) {
+    const summary = { invited: `invited people to "${event.title}"`, updated: `moved "${event.title}"`, cancelled: `cancelled "${event.title}"` }[change];
+    await db.from("activity").insert({
+      workspace_id: event.workspace_id, actor_id: actor.id, kind, summary,
+      meta: { to: recipients.map((r) => r.id), event_id: event.id, title: event.title, starts_at: event.starts_at, duration_min: event.duration_min },
+    }); // best effort: the bell is a convenience, the alert below is what matters
+  }
+
+  const sent = [];
+  let held = 0;
+  for (const recipient of recipients) {
+    if (holdIfFocused && (await inFocus(db, recipient.id))) {
+      const { error } = await db.from("held_alerts").upsert(
+        { workspace_id: event.workspace_id, recipient_id: recipient.id, actor_id: actor.id, type: kind, task_id: null, event_id: event.id, payload: { event } },
+        { onConflict: "recipient_id,type,event_id", ignoreDuplicates: true },
+      );
+      if (!error) { held++; continue; }
+      // Holding meetings needs the 20261204 migration; without it, send now.
+    }
+    const message = meetingMessage(change, { event, recipient, actor, attendees, base: appUrl(req) });
+    sent.push(...(await deliver(db, recipient, message, { kind, entityId: event.id, dedupeKey })).map((r) => ({ ...r, to: r.to ?? recipient.name })));
+  }
+  return { sent, ...(held ? { held } : {}) };
+}
+
 /** True while the member has a running session that hasn't run out, or a paused one. */
 async function inFocus(db, memberId) {
   const { data, error } = await db.from("focus_sessions").select("status, ends_at")
@@ -104,6 +171,17 @@ async function releaseHeld(db, req, memberId) {
   const sent = [];
   for (const h of held) {
     try {
+      if (String(h.type).startsWith("meeting_")) {
+        const change = h.type.slice("meeting_".length);
+        const actor = h.actor_id ? await must(db.from("members").select("*").eq("id", h.actor_id).maybeSingle()) : null;
+        // A cancelled meeting is gone, so use the copy saved when the alert was held; otherwise re-read it.
+        const event = change === "cancelled" ? h.payload?.event : await must(db.from("events").select("*").eq("id", h.event_id).maybeSingle());
+        if (!event || !actor) continue;
+        if (change !== "cancelled" && !(event.attendee_ids ?? []).includes(memberId)) continue; // uninvited meanwhile
+        const result = await sendMeetingAlert(db, req, { change, event, actor, recipientIds: [memberId], holdIfFocused: false, logActivity: false });
+        sent.push(...(result.sent ?? []));
+        continue;
+      }
       const [task, actor] = await Promise.all([
         must(db.from("tasks").select("*").eq("id", h.task_id).maybeSingle()),
         h.actor_id ? must(db.from("members").select("*").eq("id", h.actor_id).maybeSingle()) : null,

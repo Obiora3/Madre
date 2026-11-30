@@ -63,6 +63,13 @@ function personalNotifications(activity, { me, tasks, projects }) {
     else if (a.kind === "task_created" && task?.assignee_id === me.id) text = `gave you a new task: ${title}`;
     else if (a.kind === "task_status" && a.meta?.to === "blocked" && leadsProject) text = `marked ${title} as blocked in ${project.title}`;
     else if (a.kind === "comment" && (task?.assignee_id === me.id || leadsProject)) text = task ? `commented on ${title}` : `commented on ${project?.title ?? "a project"}`;
+    else if (a.kind?.startsWith("meeting_") && a.meta?.to?.includes(me.id)) {
+      const when = a.meta.starts_at ? new Date(a.meta.starts_at).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+      const name = `“${a.meta.title ?? "a meeting"}”`;
+      text = { meeting_invited: `invited you to ${name}`, meeting_updated: `moved ${name}`, meeting_cancelled: `cancelled ${name}` }[a.kind];
+      if (text && when) text += a.kind === "meeting_updated" ? ` to ${when}` : ` · ${when}`;
+      if (text) { out.push({ ...a, text, to: "/calendar" }); if (out.length >= 20) break; continue; }
+    }
     if (text) out.push({ ...a, text });
     if (out.length >= 20) break;
   }
@@ -129,13 +136,13 @@ function Actions({ onSearch }) {
             <b>Notifications</b>
             {focusing && <span className="text-[11px] text-muted">Held during focus</span>}
           </div>
-          {!mine.length && <p className="px-2.5 py-3 text-muted">Nothing for you yet. You'll see tasks assigned to you, blocked work in your projects and comments on your tasks.</p>}
+          {!mine.length && <p className="px-2.5 py-3 text-muted">Nothing for you yet. You'll see tasks assigned to you, meeting invites, blocked work in your projects and comments on your tasks.</p>}
           {mine.map((n) => {
             const who = members.get(n.actor_id);
             return (
               <Link
                 key={n.id}
-                to={n.task_id && tasks.get(n.task_id) ? `/tasks?task=${n.task_id}` : n.project_id ? `/projects/${n.project_id}` : "/"}
+                to={n.to ?? (n.task_id && tasks.get(n.task_id) ? `/tasks?task=${n.task_id}` : n.project_id ? `/projects/${n.project_id}` : "/")}
                 onClick={() => setOpen(false)}
                 className={`nt ${Date.parse(n.created_at) > seenAtOpen.current ? "unread" : ""}`}
               >

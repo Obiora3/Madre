@@ -6,6 +6,7 @@ import { ConfirmDialog, Modal } from "./controls.jsx";
 import { toast } from "./toast.jsx";
 import { TrashIcon } from "./icons.jsx";
 import { toISODate } from "../lib/format.js";
+import { alertsForMeetingSave, notifyMeeting } from "../lib/alerts.js";
 import { useDeleteEvent, useMembers, useSaveEvent } from "../lib/queries.js";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -62,8 +63,10 @@ export function EventDialog({ open, event, onClose }) {
       attendee_ids: form.attendee_ids,
     };
     try {
-      await save.mutateAsync(event ? { id: event.id, ...fields } : fields);
-      toast(event ? "Meeting updated" : "Meeting added");
+      const saved = await save.mutateAsync(event ? { id: event.id, ...fields } : fields);
+      alertsForMeetingSave(event, saved); // invited people hear about it by email, WhatsApp and the bell
+      const others = saved.attendee_ids.filter((id) => id !== me.id).length;
+      toast(event ? "Meeting updated" : others ? `Meeting added · ${others} ${others === 1 ? "person" : "people"} invited` : "Meeting added");
       onClose();
     } catch (err) {
       setError(/does not exist|schema cache/i.test(err.message)
@@ -125,9 +128,17 @@ export function EventDialog({ open, event, onClose }) {
         onClose={() => setConfirming(false)}
         busy={remove.isPending}
         title="Delete meeting?"
-        onConfirm={async () => { try { await remove.mutateAsync(event.id); toast("Meeting deleted"); onClose(); } catch { setConfirming(false); } }}
+        onConfirm={async () => {
+          try {
+            // Tell the invited people first: once deleted, the server can't read the meeting any more.
+            if ((event.attendee_ids ?? []).some((id) => id !== me.id)) await notifyMeeting("cancelled", event.id);
+            await remove.mutateAsync(event.id);
+            toast("Meeting deleted");
+            onClose();
+          } catch { setConfirming(false); }
+        }}
       >
-        “{event?.title}” will be removed for everyone invited.
+        “{event?.title}” will be removed for everyone invited, and they'll be told it's cancelled.
       </ConfirmDialog>
     </>
   );
