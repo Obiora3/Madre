@@ -647,3 +647,66 @@ export function useApplyTaskTemplate() {
     },
   });
 }
+
+// ── departments ──────────────────────────────────────────────────────────────
+
+/** Departments in this workspace. null (not an error) before the departments database update. */
+export function useDepartments() {
+  return useQuery({
+    queryKey: ["departments"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("departments").select("*").order("name");
+      if (error) { if (missingTable(error)) return null; throw error; }
+      return data;
+    },
+  });
+}
+
+/** { memberId: departmentId | null }, or null before the update (kept apart from useMembers so it can't break it). */
+export function useMemberDepartments() {
+  const { workspace } = useAuth();
+  return useQuery({
+    queryKey: ["member-departments"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("members").select("id, department_id").eq("workspace_id", workspace.id);
+      if (error) { if (/department_id|does not exist|schema cache/i.test(error.message)) return null; throw error; }
+      return Object.fromEntries(data.map((m) => [m.id, m.department_id]));
+    },
+  });
+}
+
+export function useSaveDepartment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...fields }) =>
+      id
+        ? unwrap(supabase.from("departments").update(fields).eq("id", id).select().single())
+        : unwrap(supabase.from("departments").insert(fields).select().single()),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["departments"] }),
+  });
+}
+
+export function useDeleteDepartment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => unwrap(supabase.from("departments").delete().eq("id", id)),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["departments"] });
+      queryClient.invalidateQueries({ queryKey: ["member-departments"] });
+    },
+  });
+}
+
+/** Puts people into a department (or none). changes: [{ memberId, departmentId | null }]. Admins only. */
+export function useSetMemberDepartments() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (changes) => {
+      for (const { memberId, departmentId } of changes) {
+        const { error } = await supabase.rpc("set_member_department", { p_member: memberId, p_department: departmentId });
+        if (error) throw error;
+      }
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["member-departments"] }),
+  });
+}

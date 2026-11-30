@@ -2,15 +2,17 @@
 // capacity and current work; "View details" opens their projects and completed tasks.
 // Below: invite code, roles and workspace name.
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
+import { LayersIcon, UserIcon } from "../components/icons.jsx";
+import { DepartmentsTab } from "./team/Departments.jsx";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { Avatar, Button, Card, Field, Input, PageHeader, Spinner } from "../components/ui.jsx";
 import { toast } from "../components/toast.jsx";
 import { Tag, dueLabel } from "../components/pane.jsx";
 import { TASK_STATUSES, byId, projectColor } from "../lib/constants.js";
 import {
-  DEFAULT_CAPACITY, useAllTasks, useCapacities, useLookup, useMembers, useProjects, useSetCapacity, useTeamFocus,
-  useUpdateWorkspace, workloadHours,
+  DEFAULT_CAPACITY, useAllTasks, useCapacities, useDepartments, useLookup, useMemberDepartments, useMembers, useProjects,
+  useSetCapacity, useTeamFocus, useUpdateWorkspace, workloadHours,
 } from "../lib/queries.js";
 import { TeamSettings } from "./settings/TeamSettings.jsx";
 import { MemberDetails } from "./team/MemberDetails.jsx";
@@ -32,6 +34,21 @@ export function Team() {
   const setCapacity = useSetCapacity();
   const navigate = useNavigate();
   const all = tasks.data ?? [];
+  const departments = useDepartments();
+  const memberDepts = useMemberDepartments();
+  const hasDepartments = departments.data !== null && memberDepts.data !== null && !departments.isPending;
+  const deptOf = memberDepts.data ?? {};
+  const deptById = new Map((departments.data ?? []).map((d) => [d.id, d]));
+  const [params, setParams] = useSearchParams();
+  const tab = hasDepartments && params.get("tab") === "departments" ? "departments" : "people";
+  const deptFilter = params.get("dept") ?? "";
+  const setTab = (t, dept = "") => setParams(() => {
+    const next = new URLSearchParams();
+    if (t === "departments") next.set("tab", t);
+    if (dept) next.set("dept", dept);
+    return next;
+  }, { replace: true });
+  const people = (members.data ?? []).filter((m) => !deptFilter || (deptFilter === "none" ? !deptOf[m.id] : deptOf[m.id] === deptFilter));
 
   async function changeCapacity(m, hours) {
     try {
@@ -48,11 +65,40 @@ export function Team() {
     <>
       <PageHeader title="Team" subtitle={`${members.data?.length ?? "…"} people · who is working on what`} />
 
+      {hasDepartments && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="seg">
+            <button className={tab === "people" ? "on" : ""} onClick={() => setTab("people")}><UserIcon className="ic sm" />People ({members.data?.length ?? 0})</button>
+            <button className={tab === "departments" ? "on" : ""} onClick={() => setTab("departments")}><LayersIcon className="ic sm" />Departments ({departments.data?.length ?? 0})</button>
+          </div>
+          {tab === "people" && (departments.data?.length ?? 0) > 0 && (
+            <select className="seg !h-9 px-3 text-xs" value={deptFilter} onChange={(e) => setTab("people", e.target.value)} aria-label="Filter by department">
+              <option value="">All departments</option>
+              {departments.data.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              <option value="none">No department</option>
+            </select>
+          )}
+        </div>
+      )}
+
       {members.isPending || tasks.isPending || projects.isPending ? (
         <div className="flex justify-center py-16 text-muted"><Spinner /></div>
+      ) : tab === "departments" ? (
+        <DepartmentsTab
+          departments={departments.data ?? []}
+          deptOf={deptOf}
+          members={members.data ?? []}
+          tasks={all}
+          capacities={capacities.data}
+          statsFor={statsFor}
+          isAdmin={isAdmin}
+          onViewPeople={(id) => setTab("people", id)}
+          onOpenMember={(m) => setViewing({ member: m, tab: "projects" })}
+        />
       ) : (
         <div className="cards-grid">
-          {(members.data ?? []).map((m) => {
+          {!people.length && <div className="card glass empty">Nobody in this department yet</div>}
+          {people.map((m) => {
             const s = statsFor(m);
             const cap = capacities.data?.[m.id] ?? DEFAULT_CAPACITY;
             const h = workloadHours(all, m.id);
@@ -65,6 +111,11 @@ export function Team() {
                   <div className="min-w-0">
                     <h3 className="truncate text-[15px] font-semibold">{m.name}{m.id === me.id && <span className="font-normal text-muted"> (you)</span>}</h3>
                     <div className="mt-0.5 truncate text-xs text-muted">{m.job_title || (m.role === "admin" ? "Admin" : "Member")}</div>
+                    {deptById.get(deptOf[m.id]) && (
+                      <button className="mt-1" onClick={() => setTab("people", deptOf[m.id])} title="Show this department">
+                        <Tag label={deptById.get(deptOf[m.id]).name} color={deptById.get(deptOf[m.id]).color} />
+                      </button>
+                    )}
                   </div>
                 </div>
 
