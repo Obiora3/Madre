@@ -11,3 +11,7 @@ pnpm-debug.log*
 
 # V3 review screenshots (local only)
 review/
+
+# V1 import reports contain names and emails
+scripts/v1-import/*.json
+scripts/v1-import/.hashes.sql
