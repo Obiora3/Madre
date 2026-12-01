@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from "react-router";
 import { Button, Card, EmptyState, ErrorText, Spinner } from "../../components/ui.jsx";
 import { ConfirmDialog, Pill, ProgressBar } from "../../components/controls.jsx";
 import { ArrowLeftIcon, PencilIcon, PlusIcon, TrashIcon } from "../../components/icons.jsx";
-import { toast } from "../../components/toast.jsx";
+import { toastTrashed } from "../../components/trashToast.js";
+import { useQueryClient } from "@tanstack/react-query";
 import { PROJECT_STATUSES, byId } from "../../lib/constants.js";
 import { dueInfo, dueToneClass, formatMoney } from "../../lib/format.js";
 import { useClients, useDeleteClient, useProjects } from "../../lib/queries.js";
@@ -16,6 +17,7 @@ export function ClientDetail() {
   const clientsQuery = useClients();
   const projectsQuery = useProjects();
   const remove = useDeleteClient();
+  const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [creatingProject, setCreatingProject] = useState(false);
@@ -38,8 +40,8 @@ export function ClientDetail() {
 
   async function confirmDelete() {
     try {
-      await remove.mutateAsync(client.id);
-      toast("Client deleted");
+      const result = await remove.mutateAsync(client.id);
+      toastTrashed(queryClient, "client", client.id, result, "Client");
       navigate("/clients", { replace: true });
     } catch {
       setDeleting(false);
@@ -124,8 +126,8 @@ export function ClientDetail() {
         onSaved={(row) => navigate(`/projects/${row.id}`)}
       />
       <ConfirmDialog open={deleting} onClose={() => setDeleting(false)} onConfirm={confirmDelete} busy={remove.isPending} title="Delete client?">
-        “{client.name}” will be deleted.{" "}
-        {projects.length > 0 && `Its ${projects.length} ${projects.length === 1 ? "project stays" : "projects stay"}, without a client.`}
+        “{client.name}” will move to the Trash, where you can restore it for 30 days.{" "}
+        {projects.length > 0 && `Its ${projects.length} ${projects.length === 1 ? "project stays" : "projects stay"}, shown without a client until it's restored.`}
       </ConfirmDialog>
     </>
   );

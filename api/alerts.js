@@ -56,6 +56,7 @@ export default async function handler(req, res) {
 /** Works out who should hear about this change and alerts them (or holds it during their focus). */
 async function sendTaskAlert(db, req, { type, task, actor, holdIfFocused = true }) {
   const project = await must(db.from("projects").select("*").eq("id", task.project_id).single());
+  if (task.deleted_at || project.deleted_at) return { sent: [], reason: "It's in the Trash." };
   const client = project.client_id ? await must(db.from("clients").select("name").eq("id", project.client_id).maybeSingle()) : null;
 
   // Who gets it, and which change it is about (so a later re-assignment alerts again).
@@ -192,6 +193,7 @@ async function sendCommentAlerts(db, req, { comment, actor, onlyId = null, holdI
     comment.task_id ? must(db.from("tasks").select("*").eq("id", comment.task_id).maybeSingle()) : null,
     must(db.from("projects").select("*").eq("id", comment.project_id).single()),
   ]);
+  if (project.deleted_at || task?.deleted_at) return { sent: [], reason: "It's in the Trash." };
   const reasons = await commentRecipients(db, comment, task);
   if (onlyId) for (const id of [...reasons.keys()]) if (id !== onlyId) reasons.delete(id);
   if (!reasons.size) return { sent: [], reason: "Nobody else to tell." };

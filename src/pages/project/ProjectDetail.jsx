@@ -8,6 +8,8 @@ import { CommentThread } from "../../components/Comments.jsx";
 import { ArrowLeftIcon, BoardIcon, FileIcon, LayersIcon, ListIcon, MessageIcon, PencilIcon, PlusIcon, TrashIcon } from "../../components/icons.jsx";
 import { ApplyTemplateDialog } from "../../components/TaskTemplates.jsx";
 import { toast } from "../../components/toast.jsx";
+import { toastTrashed } from "../../components/trashToast.js";
+import { useQueryClient } from "@tanstack/react-query";
 import { PRIORITIES, PROJECT_STATUSES, TASK_STATUSES, byId } from "../../lib/constants.js";
 import { dueInfo, dueToneClass, formatMoney } from "../../lib/format.js";
 import {
@@ -30,6 +32,7 @@ const TASK_VIEWS = [
 export function ProjectDetail() {
   const { projectId } = useParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { me } = useAuth();
   const [params, setParams] = useSearchParams();
   const view = params.get("view") === "board" ? "board" : "list";
@@ -85,8 +88,8 @@ export function ProjectDetail() {
 
   async function removeProject() {
     try {
-      await deleteProject.mutateAsync(project.id);
-      toast("Project deleted");
+      const result = await deleteProject.mutateAsync(project.id);
+      toastTrashed(queryClient, "project", project.id, result, "Project");
       navigate("/projects", { replace: true });
     } catch {
       setDeleting(false);
@@ -279,7 +282,8 @@ export function ProjectDetail() {
         busy={deleteProject.isPending}
         title="Delete project?"
       >
-        “{project.title}” and its {allTasks.length} {allTasks.length === 1 ? "task" : "tasks"} will be permanently deleted.
+        “{project.title}” and its {allTasks.length} {allTasks.length === 1 ? "task" : "tasks"} will move to the Trash. You can
+        restore them from Settings → Trash for 30 days.
       </ConfirmDialog>
     </>
   );

@@ -10,8 +10,9 @@ import { toast } from "../../components/toast.jsx";
 import {
   AutoIcon, BadgeIcon, BellIcon, CheckIcon, ChevronRightIcon, DatabaseIcon, DownloadIcon, DropIcon, KeyIcon,
   LayersIcon, LogOutIcon, MailIcon, MinusIcon, MoonIcon, PaletteIcon, PhoneIcon, PlayIcon, PlusIcon, ShieldIcon, SunIcon,
-  TimerIcon, UserIcon,
+  TimerIcon, TrashIcon, UserIcon,
 } from "../../components/icons.jsx";
+import { TrashSection } from "./TrashSection.jsx";
 import { ACCENTS, WALLPAPERS, setAppearance, useAppearance } from "../../lib/appearance.js";
 import { endFocus, mmss, remainingSeconds, startFocus, useFocus, useTick } from "../../lib/focus.js";
 import { TASK_STATUSES, byId } from "../../lib/constants.js";
@@ -26,6 +27,7 @@ const SECTIONS = [
   { id: "appearance", label: "Appearance", icon: PaletteIcon, color: "#8b5cf6" },
   { id: "focus", label: "Focus", icon: TimerIcon, color: "#f97316" },
   { id: "templates", label: "Task templates", icon: LayersIcon, color: "#6366f1" },
+  { id: "trash", label: "Trash", icon: TrashIcon, color: "#94a3b8" },
   { id: "data", label: "Data", icon: DatabaseIcon, color: "#14b8a6" },
 ];
 
@@ -69,6 +71,7 @@ export function Settings() {
           <AppearanceSection />
           <FocusSection />
           <TemplatesSection />
+          <TrashSection />
           <DataSection />
         </div>
       </div>

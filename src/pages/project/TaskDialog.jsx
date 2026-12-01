@@ -4,6 +4,8 @@ import { ConfirmDialog, Modal } from "../../components/controls.jsx";
 import { CommentThread } from "../../components/Comments.jsx";
 import { TrashIcon } from "../../components/icons.jsx";
 import { toast } from "../../components/toast.jsx";
+import { toastTrashed } from "../../components/trashToast.js";
+import { useQueryClient } from "@tanstack/react-query";
 import { PRIORITIES, TASK_STATUSES } from "../../lib/constants.js";
 import { formatDate } from "../../lib/format.js";
 
@@ -16,6 +18,7 @@ const blank = { title: "", description: "", assignee_id: "", status: "todo", pri
  */
 export function TaskDialog({ open, task, members, projects, defaults, onClose, onSave, onDelete, saving, deleting, comments = [], commentHandlers }) {
   const [form, setForm] = useState(blank);
+  const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
 
   useEffect(() => {
@@ -48,8 +51,8 @@ export function TaskDialog({ open, task, members, projects, defaults, onClose, o
 
   async function remove() {
     try {
-      await onDelete(task.id);
-      toast("Task deleted");
+      const result = await onDelete(task.id);
+      toastTrashed(queryClient, "task", task.id, result, "Task");
       onClose();
     } catch {
       setConfirming(false);
@@ -139,7 +142,7 @@ export function TaskDialog({ open, task, members, projects, defaults, onClose, o
         busy={deleting}
         title="Delete task?"
       >
-        “{task?.title}” will be permanently deleted.
+        “{task?.title}” will move to the Trash. You can restore it for 30 days.
       </ConfirmDialog>
     </>
   );

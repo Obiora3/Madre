@@ -9,6 +9,7 @@
 // day (or running it hourly on a paid plan) never sends anything twice.
 import { adminClient, deliver, must, sendJson } from "../_lib/alerts.js";
 import { appUrl, digestMessage, localDate, taskMessage } from "../_lib/messages.js";
+import { purgeOldTrash } from "../_lib/trash.js";
 
 const ZONE = () => process.env.ALERTS_TIMEZONE || "Africa/Lagos";
 const dayOf = (ts) => new Intl.DateTimeFormat("en-CA", { timeZone: ZONE(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ts));
@@ -37,6 +38,7 @@ export default async function handler(req, res) {
     const today = localDate(0);
     const tomorrow = localDate(1);
     const base = appUrl(req);
+    const trash = await purgeOldTrash(db).catch((err) => ({ error: err.message }));
 
     // Open tasks due by tomorrow, plus every blocked task, in projects that are still running.
     const [dueTasks, blockedTasks, projects, meetings] = await Promise.all([
@@ -45,14 +47,15 @@ export default async function handler(req, res) {
       must(db.from("projects").select("*").in("status", ["active", "planning"])),
       todaysMeetings(db, today),
     ]);
-    const projectsById = new Map(projects.map((p) => [p.id, p]));
-    const live = (t) => projectsById.has(t.project_id);
+    // Nothing in the Trash gets a reminder.
+    const projectsById = new Map(projects.filter((p) => !p.deleted_at).map((p) => [p.id, p]));
+    const live = (t) => !t.deleted_at && projectsById.has(t.project_id);
 
     const memberIds = new Set();
     for (const t of dueTasks.filter(live)) if (t.assignee_id) memberIds.add(t.assignee_id);
     for (const t of blockedTasks.filter(live)) { const owner = projectsById.get(t.project_id).owner_id; if (owner) memberIds.add(owner); }
     for (const e of meetings) for (const id of e.attendee_ids ?? []) memberIds.add(id);
-    if (memberIds.size === 0) return sendJson(res, 200, { date: today, people: 0, results: [] });
+    if (memberIds.size === 0) return sendJson(res, 200, { date: today, people: 0, results: [], trash });
 
     const members = await must(db.from("members").select("*").in("id", [...memberIds]).not("workspace_id", "is", null));
     const clientIds = [...new Set(projects.map((p) => p.client_id).filter(Boolean))];

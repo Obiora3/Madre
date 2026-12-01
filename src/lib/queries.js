@@ -104,11 +104,12 @@ export function useSaveClient() {
 export function useDeleteClient() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id) => unwrap(supabase.from("clients").delete().eq("id", id)),
+    mutationFn: (id) => moveToTrash("client", "clients", id),
     onSuccess: (_data, id) => queryClient.setQueryData(keys.clients, (rows) => rows?.filter((c) => c.id !== id)),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: keys.clients });
       queryClient.invalidateQueries({ queryKey: keys.projects }); // their projects lose the client
+      queryClient.invalidateQueries({ queryKey: ["trash"] });
     },
   });
 }
@@ -223,12 +224,12 @@ export function useSaveProject() {
 export function useDeleteProject() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id) => unwrap(supabase.from("projects").delete().eq("id", id)),
+    mutationFn: (id) => moveToTrash("project", "projects", id),
     onSuccess: (_data, id) => {
       queryClient.setQueryData(keys.projects, (rows) => rows?.filter((p) => p.id !== id));
       queryClient.removeQueries({ queryKey: keys.tasks(id) });
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.projects }),
+    onSettled: () => { invalidateTaskViews(queryClient); queryClient.invalidateQueries({ queryKey: ["trash"] }); },
   });
 }
 
@@ -264,9 +265,9 @@ export function useDeleteTask(projectId) {
   const queryClient = useQueryClient();
   const key = keys.tasks(projectId);
   return useMutation({
-    mutationFn: (id) => unwrap(supabase.from("tasks").delete().eq("id", id)),
+    mutationFn: (id) => moveToTrash("task", "tasks", id),
     onSuccess: (_data, id) => queryClient.setQueryData(key, (rows) => rows?.filter((t) => t.id !== id)),
-    onSettled: () => invalidateTaskViews(queryClient),
+    onSettled: () => { invalidateTaskViews(queryClient); queryClient.invalidateQueries({ queryKey: ["trash"] }); },
   });
 }
 
@@ -650,9 +651,9 @@ export function useSaveAnyTask() {
 export function useDeleteAnyTask() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id) => unwrap(supabase.from("tasks").delete().eq("id", id)),
+    mutationFn: (id) => moveToTrash("task", "tasks", id),
     onSuccess: (_data, id) => queryClient.setQueryData(["tasks", "all"], (rows) => rows?.filter((t) => t.id !== id)),
-    onSettled: () => invalidateTaskViews(queryClient),
+    onSettled: () => { invalidateTaskViews(queryClient); queryClient.invalidateQueries({ queryKey: ["trash"] }); },
   });
 }
 
@@ -892,3 +893,76 @@ export function useResetJoinCode() {
 }
 
 export const inviteLink = (invite) => `${window.location.origin}/?invite=${invite.token}`;
+
+// ── trash ────────────────────────────────────────────────────────────────────
+
+const isMissingTrash = (err) => /trash_item|list_trash|function .* does not exist|schema cache/i.test(err?.message ?? "");
+export const TRASH_DAYS = 30;
+
+/**
+ * Deleting moves a project, task or client to the Trash. Returns { trashed: true }, or
+ * { trashed: false } if the Trash update isn't applied yet and the row was deleted for good instead.
+ */
+async function moveToTrash(kind, table, id) {
+  const { error } = await supabase.rpc("trash_item", { p_kind: kind, p_id: id });
+  if (!error) return { trashed: true };
+  if (!isMissingTrash(error)) throw error;
+  await unwrap(supabase.from(table).delete().eq("id", id));
+  return { trashed: false };
+}
+
+function invalidateAfterTrash(queryClient) {
+  invalidateTaskViews(queryClient);
+  for (const key of [keys.clients, ["trash"], ["comments"], ["files"], ["project"]]) queryClient.invalidateQueries({ queryKey: key });
+}
+
+/** Brings an item back from the Trash. Plain function so a toast's Undo works after the page has changed. */
+export async function restoreFromTrash(queryClient, kind, id) {
+  await unwrap(supabase.rpc("restore_trash_item", { p_kind: kind, p_id: id }));
+  invalidateAfterTrash(queryClient);
+}
+
+/** Everything in the Trash, newest first. null before the Trash update is applied. */
+export function useTrash() {
+  return useQuery({
+    queryKey: ["trash"],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("list_trash_items");
+      if (error) {
+        if (isMissingTrash(error)) return null;
+        throw error;
+      }
+      return data;
+    },
+  });
+}
+
+export function useRestoreTrashItem() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: ({ kind, id }) => restoreFromTrash(queryClient, kind, id) });
+}
+
+/** Deletes for good, with the item's files: a project's folder and any comment attachments. */
+export function usePurgeTrashItem() {
+  const queryClient = useQueryClient();
+  const { workspace } = useAuth();
+  return useMutation({
+    mutationFn: async ({ kind, id }) => {
+      const files = kind === "project" ? await projectFilePaths(workspace.id, id) : [];
+      const attachments = await unwrap(supabase.rpc("purge_trash_item", { p_kind: kind, p_id: id }));
+      const paths = [...new Set([...files, ...(attachments ?? [])])];
+      // Files go after the rows: if this fails the item is already gone and nothing points at them.
+      for (let i = 0; i < paths.length; i += 100) await storage().remove(paths.slice(i, i + 100));
+    },
+    onSettled: () => invalidateAfterTrash(queryClient),
+  });
+}
+
+async function projectFilePaths(workspaceId, projectId) {
+  const out = [];
+  for (const folder of [`${workspaceId}/${projectId}`, `${workspaceId}/${projectId}/comments`]) {
+    const { data } = await storage().list(folder, { limit: 1000 });
+    for (const f of data ?? []) if (f.id) out.push(`${folder}/${f.name}`);
+  }
+  return out;
+}
