@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import alertsHandler from "./api/alerts.js";
+import invitesHandler from "./api/invites.js";
 import dailyRemindersHandler from "./api/cron/daily-reminders.js";
 
 function createJsonResponse(res) {
@@ -44,6 +45,7 @@ function localApiPlugin() {
     configureServer(server) {
       const handlers = {
         "/api/alerts": alertsHandler,
+        "/api/invites": invitesHandler,
         "/api/cron/daily-reminders": dailyRemindersHandler,
       };
 

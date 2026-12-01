@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { supabase } from "../lib/supabase.js";
 import { Button, Card, ErrorText, Field, Input, Logo } from "../components/ui.jsx";
+import { INVITE_PROBLEMS } from "../lib/invite.js";
 
 const copy = {
   signin: { title: "Sign in to Madre", button: "Sign in" },
@@ -21,9 +22,16 @@ export function AuthShell({ children }) {
   );
 }
 
-export function SignIn() {
-  const [mode, setMode] = useState("signin");
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+export function SignIn({ invite }) {
+  const pending = invite?.preview?.status === "pending" ? invite.preview : null;
+  const [mode, setMode] = useState(invite?.token ? "signup" : "signin");
+  const [form, setForm] = useState({ name: "", email: pending?.email ?? "", password: "" });
+  // The preview arrives after the first render: fill in the invited email once it does.
+  const [filled, setFilled] = useState(Boolean(pending));
+  if (pending && !filled) {
+    setFilled(true);
+    setForm((f) => (f.email ? f : { ...f, email: pending.email }));
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -44,7 +52,7 @@ export function SignIn() {
       result = await supabase.auth.signUp({
         email,
         password: form.password,
-        options: { data: { name: form.name.trim() }, emailRedirectTo: window.location.origin },
+        options: { data: { name: form.name.trim() }, emailRedirectTo: invite?.token ? `${window.location.origin}/?invite=${invite.token}` : window.location.origin },
       });
       if (!result.error && !result.data.session) setNotice("Check your inbox to confirm your email, then sign in.");
     } else {
@@ -57,6 +65,7 @@ export function SignIn() {
 
   return (
     <AuthShell>
+      {invite?.token && <InviteBanner invite={invite} />}
       <h1 className="mb-5 text-lg font-semibold">{copy[mode].title}</h1>
       <form onSubmit={submit} className="space-y-4">
         {mode === "signup" && (
@@ -89,16 +98,35 @@ export function SignIn() {
           <>
             <button className="hover:text-ink" onClick={() => switchMode("forgot")}>Forgot password?</button>
             <p>
-              New to Madre?{" "}
+              {invite?.token ? "First time here?" : "New to Madre?"}{" "}
               <button className="font-medium text-accent" onClick={() => switchMode("signup")}>Create an account</button>
             </p>
           </>
         )}
-        {mode !== "signin" && (
+        {mode === "signup" && invite?.token && (
+          <p>
+            Already have an account?{" "}
+            <button className="font-medium text-accent" onClick={() => switchMode("signin")}>Sign in</button>
+          </p>
+        )}
+        {mode !== "signin" && !(mode === "signup" && invite?.token) && (
           <button className="font-medium text-accent" onClick={() => switchMode("signin")}>Back to sign in</button>
         )}
       </div>
     </AuthShell>
+  );
+}
+
+function InviteBanner({ invite }) {
+  const p = invite.preview;
+  if (invite.loading) return <div className="mb-5 h-14 animate-pulse rounded-lg bg-surface-2" />;
+  if (!p) return <p className="mb-5 rounded-lg bg-surface-2 px-3 py-2 text-sm text-muted">This invite link isn't valid. Check you copied all of it.</p>;
+  if (p.status !== "pending") return <p className="mb-5 rounded-lg bg-surface-2 px-3 py-2 text-sm text-muted">{INVITE_PROBLEMS[p.status]}</p>;
+  return (
+    <div className="mb-5 rounded-lg bg-accent-soft px-3 py-2.5 text-sm">
+      <p className="font-medium text-ink">{p.inviter_name ?? "Your team"} invited you to join {p.workspace_name}</p>
+      <p className="mt-0.5 text-muted">Use <span className="font-medium text-ink">{p.email}</span> and you'll join as {p.role === "admin" ? "an admin" : "a member"}.</p>
+    </div>
   );
 }
 

@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase.js";
 import { useAuth } from "../auth/AuthProvider.jsx";
-import { Button, ErrorText, Field, Input } from "../components/ui.jsx";
+import { Button, ErrorText, Field, Input, Spinner } from "../components/ui.jsx";
 import { AuthShell } from "./SignIn.jsx";
 
 // Shown to a signed-in user who doesn't belong to a workspace yet.
@@ -68,6 +68,47 @@ export function Onboarding() {
       <button onClick={signOut} className="mt-5 block w-full text-center text-sm text-muted hover:text-ink">
         Sign out
       </button>
+    </AuthShell>
+  );
+}
+
+// Shown to a signed-in visitor who arrived with an invite link: joins them, or explains why it can't.
+export function AcceptInvite({ invite }) {
+  const { refreshMe, signOut, workspace } = useAuth();
+  const [error, setError] = useState(null);
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    (async () => {
+      const { error } = await supabase.rpc("accept_invite", { p_token: invite.token });
+      if (error) { setError(error.message); return; }
+      await refreshMe();
+      invite.clear();
+    })();
+  }, [invite, refreshMe]);
+
+  if (!error) {
+    return (
+      <AuthShell>
+        <div className="flex items-center gap-3 text-muted">
+          <Spinner />
+          <span>Joining {invite.preview?.workspace_name ?? "your team"}…</span>
+        </div>
+      </AuthShell>
+    );
+  }
+  return (
+    <AuthShell>
+      <h1 className="text-lg font-semibold">We couldn't use this invite</h1>
+      <p className="mt-2 text-sm text-muted">{error.replace(/\.?$/, ".")}</p>
+      <div className="mt-5 space-y-2">
+        <Button className="w-full" onClick={invite.clear}>{workspace ? `Continue to ${workspace.name}` : "Continue"}</Button>
+        <button onClick={signOut} className="block w-full text-center text-sm text-muted hover:text-ink">
+          Sign in with a different account
+        </button>
+      </div>
     </AuthShell>
   );
 }

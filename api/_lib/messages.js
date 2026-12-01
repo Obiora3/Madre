@@ -43,7 +43,7 @@ const KINDS = {
   task_overdue: { label: "Overdue", accent: "#dc2626", action: "Update task" },
 };
 
-function layout({ accent, label, greeting, bodyHtml, ctaUrl, ctaLabel }) {
+function layout({ accent, label, greeting, bodyHtml, ctaUrl, ctaLabel, footer }) {
   const brand = esc(brandName());
   const logo = process.env.NOTIFICATION_LOGO_URL;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
@@ -60,7 +60,7 @@ function layout({ accent, label, greeting, bodyHtml, ctaUrl, ctaLabel }) {
   </td></tr>
   ${ctaUrl ? `<tr><td style="padding:12px 26px 28px"><a href="${esc(ctaUrl)}" style="display:inline-block;background:${accent};color:#ffffff;text-decoration:none;border-radius:8px;padding:12px 22px;font-size:14px;font-weight:700">${esc(ctaLabel)} &rarr;</a></td></tr>` : ""}
   <tr><td style="padding:16px 26px;background:#f9f9fb;border-top:1px solid #ececf2;font-size:12px;line-height:18px;color:#8a8aa0">
-    Sent by ${brand}. You can change which alerts you get in Settings &rarr; Profile.
+    ${footer ?? `Sent by ${brand}. You can change which alerts you get in Settings &rarr; Profile.`}
   </td></tr>
 </table></td></tr></table></body></html>`;
 }
@@ -278,5 +278,26 @@ export function meetingMessage(change, { event, recipient, actor, attendees = []
         when, "—", snippet(others.length ? `Also invited: ${others.join(", ")}` : event.link || "") || "—"],
       link: "calendar",
     },
+  };
+}
+
+/** Email inviting someone to join a workspace. */
+export function inviteMessage({ workspace, inviter, role, link, expiresAt }) {
+  const brand = brandName();
+  const who = inviter?.name ?? "Your team";
+  const expires = new Date(expiresAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: timeZone() });
+  const intro = `${who} invited you to join ${workspace.name} on ${brand}, where the team plans projects, tasks and meetings.`;
+  const rows = [["Workspace", workspace.name], ["Invited by", who], ["Your role", role === "admin" ? "Admin" : "Member"], ["Link expires", expires]];
+  const accent = "#0c66e4";
+  return {
+    subject: `${who} invited you to ${workspace.name} on ${brand}`,
+    html: layout({
+      accent, label: "You're invited", greeting: "Hi there,",
+      bodyHtml: `<p style="margin:0">${esc(intro)}</p>${detailsTable(rows)}
+<p style="margin:14px 0 0;font-size:13px;color:#6b6b80">Create your account (or sign in) with this email address and you'll be added to the team.</p>`,
+      ctaUrl: link, ctaLabel: "Accept invite",
+      footer: `Sent by ${esc(brand)} on behalf of ${esc(who)}. Not expecting this? You can ignore it; nothing happens unless you accept.`,
+    }),
+    text: `Hi there,\n\n${intro}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nAccept invite: ${link}\n\nCreate your account (or sign in) with this email address and you'll be added to the team.\n`,
   };
 }

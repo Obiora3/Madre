@@ -3,7 +3,8 @@ import { useAuth } from "./auth/AuthProvider.jsx";
 import { AppLayout } from "./layouts/AppLayout.jsx";
 import { ErrorText, FullPageSpinner } from "./components/ui.jsx";
 import { ResetPassword, SignIn } from "./pages/SignIn.jsx";
-import { Onboarding } from "./pages/Onboarding.jsx";
+import { AcceptInvite, Onboarding } from "./pages/Onboarding.jsx";
+import { usePendingInvite } from "./lib/invite.js";
 import { NotFound } from "./pages/NotFound.jsx";
 import { Home } from "./pages/Home.jsx";
 import { Projects } from "./pages/projects/Projects.jsx";
@@ -38,11 +39,13 @@ const router = createBrowserRouter([
 // Decides which top-level screen a visitor sees: sign-in, onboarding or the app.
 export function App() {
   const { session, loading, error, workspace, recovering, finishRecovery } = useAuth();
+  const invite = usePendingInvite();
 
   if (loading) return <FullPageSpinner />;
   if (recovering) return <ResetPassword onDone={finishRecovery} />;
-  if (!session) return <SignIn />;
+  if (!session) return <SignIn invite={invite} />;
   if (error) return <div className="mx-auto max-w-md p-8"><ErrorText error={error} /></div>;
+  if (invite.token) return <AcceptInvite invite={invite} />;
   if (!workspace) return <Onboarding />;
   return <RouterProvider router={router} />;
 }

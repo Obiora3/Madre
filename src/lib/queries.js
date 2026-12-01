@@ -827,3 +827,68 @@ export function useSetMemberDepartments() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["member-departments"] }),
   });
 }
+
+// ── invites ──────────────────────────────────────────────────────────────────
+
+async function postInvites(body) {
+  const { data } = await supabase.auth.getSession();
+  const resp = await fetch("/api/invites", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+    body: JSON.stringify(body),
+  });
+  const json = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(json.error || `Invite failed (${resp.status})`);
+  return json.results ?? [];
+}
+
+/** Pending invites (admins only). null before the invites update is applied. */
+export function useInvites() {
+  const { isAdmin } = useAuth();
+  return useQuery({
+    queryKey: ["invites"],
+    enabled: isAdmin,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("invites").select("*").eq("status", "pending").order("created_at", { ascending: false });
+      if (error) {
+        if (/invites|does not exist|schema cache/i.test(error.message)) return null;
+        throw error;
+      }
+      return data;
+    },
+  });
+}
+
+export function useSendInvites() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ emails, role }) => postInvites({ action: "send", emails, role }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["invites"] }),
+  });
+}
+
+export function useResendInvite() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (inviteId) => postInvites({ action: "resend", inviteId }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["invites"] }),
+  });
+}
+
+export function useRevokeInvite() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (inviteId) => unwrap(supabase.from("invites").update({ status: "revoked" }).eq("id", inviteId)),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["invites"] }),
+  });
+}
+
+export function useResetJoinCode() {
+  const { refreshMe } = useAuth();
+  return useMutation({
+    mutationFn: () => unwrap(supabase.rpc("reset_join_code")),
+    onSettled: () => refreshMe(),
+  });
+}
+
+export const inviteLink = (invite) => `${window.location.origin}/?invite=${invite.token}`;
