@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { TaskDialog } from "../pages/project/TaskDialog.jsx";
 import {
-  useComments, useDeleteAnyTask, useDeleteComment, useMembers, useProjects, useSaveAnyTask, useSaveComment,
+  useComments, useDeleteAnyTask, useMembers, useProjects, useSaveAnyTask,
 } from "../lib/queries.js";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -15,8 +15,6 @@ export function TaskEditor({ open, task, defaults, onClose }) {
   const remove = useDeleteAnyTask();
   const projectId = task?.project_id;
   const commentsQuery = useComments(projectId);
-  const saveComment = useSaveComment(projectId);
-  const deleteComment = useDeleteComment(projectId);
 
   const openProjects = useMemo(
     () => (projects.data ?? []).filter((p) => p.status !== "done"),
@@ -53,11 +51,7 @@ export function TaskEditor({ open, task, defaults, onClose }) {
       saving={save.isPending}
       deleting={remove.isPending}
       comments={comments}
-      commentHandlers={task ? {
-        onPost: (body) => saveComment.mutateAsync({ body, taskId: task.id }),
-        onEdit: (id, body) => saveComment.mutateAsync({ id, body }),
-        onDelete: (id) => deleteComment.mutateAsync(id),
-      } : null}
+      commentHandlers={task ? { projectId, taskId: task.id } : null}
     />
   );
 }

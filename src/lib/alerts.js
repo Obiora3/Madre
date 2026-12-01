@@ -48,3 +48,8 @@ export function alertsForTaskSave(before, after, meId) {
     notifyTaskChange("blocked", after.id);
   }
 }
+
+/** After a comment is posted or edited: the server emails people mentioned, replied to, or assigned to the task. */
+export function notifyComment(commentId) {
+  return postAlert({ type: "comment", commentId });
+}

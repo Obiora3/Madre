@@ -62,7 +62,21 @@ function personalNotifications(activity, { me, tasks, projects }) {
     if (a.kind === "task_assigned" && a.meta?.to === me.id) text = `assigned you ${title}`;
     else if (a.kind === "task_created" && task?.assignee_id === me.id) text = `gave you a new task: ${title}`;
     else if (a.kind === "task_status" && a.meta?.to === "blocked" && leadsProject) text = `marked ${title} as blocked in ${project.title}`;
-    else if (a.kind === "comment" && (task?.assignee_id === me.id || leadsProject)) text = task ? `commented on ${title}` : `commented on ${project?.title ?? "a project"}`;
+    else if (a.kind === "comment" || a.kind === "comment_mention") {
+      const where = task ? title : `“${project?.title ?? "a project"}”`;
+      if (a.meta?.mentions?.includes(me.id)) text = `mentioned you in ${where}`;
+      else if (a.kind === "comment" && a.meta?.reply_to === me.id) text = `replied to your comment on ${where}`;
+      else if (a.kind === "comment" && (task?.assignee_id === me.id || leadsProject)) text = `commented on ${where}`;
+      if (text) {
+        const cid = a.meta?.comment_id ? `comment=${a.meta.comment_id}` : "";
+        const to = a.project_id
+          ? `/projects/${a.project_id}?${task ? `task=${a.task_id}` : "tab=discussion"}${cid ? `&${cid}` : ""}`
+          : "/";
+        out.push({ ...a, text, snippet: a.meta?.snippet, to });
+        if (out.length >= 20) break;
+        continue;
+      }
+    }
     else if (a.kind?.startsWith("meeting_") && a.meta?.to?.includes(me.id)) {
       const when = a.meta.starts_at ? new Date(a.meta.starts_at).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
       const name = `“${a.meta.title ?? "a meeting"}”`;
@@ -136,7 +150,7 @@ function Actions({ onSearch }) {
             <b>Notifications</b>
             {focusing && <span className="text-[11px] text-muted">Held during focus</span>}
           </div>
-          {!mine.length && <p className="px-2.5 py-3 text-muted">Nothing for you yet. You'll see tasks assigned to you, meeting invites, blocked work in your projects and comments on your tasks.</p>}
+          {!mine.length && <p className="px-2.5 py-3 text-muted">Nothing for you yet. You'll see tasks assigned to you, meeting invites, blocked work in your projects, @mentions, replies and comments on your tasks.</p>}
           {mine.map((n) => {
             const who = members.get(n.actor_id);
             return (
@@ -149,6 +163,7 @@ function Actions({ onSearch }) {
                 <Avatar name={who?.name ?? "Someone"} src={who?.avatar_url} size={24} />
                 <div className="min-w-0">
                   <div><b>{who?.name?.split(" ")[0] ?? "Someone"}</b> {n.text}</div>
+                  {n.snippet && <div className="truncate text-[11px] text-muted">“{n.snippet}”</div>}
                   <div className="when">{timeAgo(n.created_at)}</div>
                 </div>
               </Link>

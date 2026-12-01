@@ -170,6 +170,57 @@ ${tasks.map((t, i) => `<tr><td style="padding:10px 14px;${i ? "border-top:1px so
   };
 }
 
+// ── comments ─────────────────────────────────────────────────────────────────
+
+const COMMENT = {
+  mention: { label: "You were mentioned", accent: "#7c3aed" },
+  reply: { label: "New reply", accent: "#0c66e4" },
+  task: { label: "New comment", accent: "#4f46e5" },
+};
+
+/** Link to a comment: on its task, or on the project's Discussion tab. */
+export const commentUrl = (base, comment) =>
+  `${base}/projects/${comment.project_id}?${comment.task_id ? `task=${comment.task_id}` : "tab=discussion"}&comment=${comment.id}`;
+
+/** Email about a comment. reason: "mention" | "reply" | "task" (a comment on a task assigned to you). */
+export function commentMessage(reason, { comment, task, project, recipient, actor, base }) {
+  const meta = COMMENT[reason];
+  const first = recipient.name.split(" ")[0];
+  const who = actor?.name ?? "A teammate";
+  const where = task ? `"${task.title}"` : `the ${project?.title ?? "project"} discussion`;
+  const intro = {
+    mention: `${who} mentioned you in a comment on ${where}.`,
+    reply: `${who} replied to your comment on ${where}.`,
+    task: `${who} commented on ${where}, which is assigned to you.`,
+  }[reason];
+  const files = comment.attachments ?? [];
+  const rows = [
+    ...(task ? [["Task", task.title]] : []),
+    ["Project", project?.title ?? "Project"],
+    ...(files.length ? [["Attached", files.map((f) => f.name).join(", ")]] : []),
+  ];
+  const url = commentUrl(base, comment);
+  const body = String(comment.body ?? "").trim();
+  const quote = body
+    ? `<blockquote style="margin:16px 0 4px;padding:12px 16px;background:#f9f9fb;border-left:3px solid ${meta.accent};border-radius:0 10px 10px 0;font-size:14px;line-height:22px;color:#33334a;white-space:pre-line">${esc(body.length > 1200 ? `${body.slice(0, 1199)}…` : body)}</blockquote>`
+    : "";
+  const subject = {
+    mention: `${who} mentioned you${task ? `: ${task.title}` : ` in ${project?.title ?? "a project"}`}`,
+    reply: `${who} replied${task ? `: ${task.title}` : ` in ${project?.title ?? "a project"}`}`,
+    task: `New comment: ${task?.title ?? project?.title ?? "your task"}`,
+  }[reason];
+
+  return {
+    subject,
+    html: layout({
+      accent: meta.accent, label: meta.label, greeting: `Hi ${first},`,
+      bodyHtml: `<p style="margin:0">${esc(intro)}</p>${quote}${detailsTable(rows)}`,
+      ctaUrl: url, ctaLabel: reason === "task" ? "Open task" : "Reply in Madre",
+    }),
+    text: `Hi ${first},\n\n${intro}\n\n${body ? `"${body}"\n\n` : ""}${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nOpen: ${url}\n`,
+  };
+}
+
 // ── meetings ─────────────────────────────────────────────────────────────────
 
 /** "Wed 2 Dec, 10:00–10:30" in the agency's time zone. */

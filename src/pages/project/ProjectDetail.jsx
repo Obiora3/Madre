@@ -11,8 +11,8 @@ import { toast } from "../../components/toast.jsx";
 import { PRIORITIES, PROJECT_STATUSES, TASK_STATUSES, byId } from "../../lib/constants.js";
 import { dueInfo, dueToneClass, formatMoney } from "../../lib/format.js";
 import {
-  useClients, useComments, useDeleteComment, useDeleteProject, useDeleteTask, useFiles, useLookup, useMembers, useProject,
-  useSaveComment, useSaveProject, useSaveTask, useTaskTemplates, useTasks,
+  useClients, useComments, useDeleteProject, useDeleteTask, useFiles, useLookup, useMembers, useProject,
+  useSaveProject, useSaveTask, useTaskTemplates, useTasks,
 } from "../../lib/queries.js";
 import { ActivityPanel } from "./ActivityPanel.jsx";
 import { FilesPanel } from "./FilesPanel.jsx";
@@ -51,8 +51,6 @@ export function ProjectDetail() {
   const saveTask = useSaveTask(projectId);
   const deleteTask = useDeleteTask(projectId);
   const commentsQuery = useComments(projectId);
-  const saveComment = useSaveComment(projectId);
-  const deleteComment = useDeleteComment(projectId);
   const fileCount = useFiles(projectId).data?.length;
   const templates = useTaskTemplates();
   const [applying, setApplying] = useState(false);
@@ -71,11 +69,7 @@ export function ProjectDetail() {
     for (const c of comments) if (c.task_id) counts.set(c.task_id, (counts.get(c.task_id) ?? 0) + 1);
     return counts;
   }, [comments]);
-  const commentHandlers = (taskId = null) => ({
-    onPost: (body) => saveComment.mutateAsync({ body, taskId }),
-    onEdit: (id, body) => saveComment.mutateAsync({ id, body }),
-    onDelete: (id) => deleteComment.mutateAsync(id),
-  });
+  const commentHandlers = (taskId = null) => ({ projectId, taskId });
 
   const setParam = (key, value) =>
     setParams((p) => {

@@ -7,13 +7,17 @@
 // POST /api/alerts  { type: "release" }  — called by the app when the caller's focus session ends —
 // sends everything that was held for them, through the same exactly-once delivery.
 //
+// Comments: POST /api/alerts { type: "comment", commentId } sent by the app after a comment is posted or
+// edited. Emails (never WhatsApp) the people mentioned, the author of the comment replied to and the
+// task's assignee; the author never alerts themself, and each person hears once per comment.
+//
 // Meetings: POST /api/alerts { type: "meeting", change: "invited" | "updated" | "cancelled", eventId, added? }
 // sent by the app after a meeting is created or edited, and just before it is deleted. The server reads
 // the meeting and alerts its invited teammates (never the person who made the change); "added" only
 // narrows an invite (or excludes newly added people from a time-change alert) to people actually invited.
 import { adminClient, deliver, must, sendJson } from "./_lib/alerts.js";
 import { isDryRun } from "./_lib/delivery.js";
-import { appUrl, meetingMessage, taskMessage } from "./_lib/messages.js";
+import { appUrl, commentMessage, meetingMessage, taskMessage } from "./_lib/messages.js";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const MEETING_CHANGES = ["invited", "updated", "cancelled"];
@@ -30,6 +34,7 @@ export default async function handler(req, res) {
     const { type, taskId } = req.body || {};
     if (type === "release") return sendJson(res, 200, await releaseHeld(db, req, auth.user.id));
     if (type === "meeting") return sendJson(res, ...(await meetingRequest(db, req, auth.user.id, req.body)));
+    if (type === "comment") return sendJson(res, ...(await commentRequest(db, req, auth.user.id, req.body)));
     if (!["assigned", "blocked"].includes(type) || !UUID.test(taskId ?? "")) {
       return sendJson(res, 400, { error: "Expected { type: 'assigned' | 'blocked', taskId } or { type: 'release' }." });
     }
@@ -153,6 +158,65 @@ async function sendMeetingAlert(db, req, { change, event, actor, recipientIds, h
   return { sent, ...(held ? { held } : {}) };
 }
 
+// ── comments ─────────────────────────────────────────────────────────────────
+// Email only (the bell entry comes from the activity the database writes). One email per person per
+// comment, whatever the reason, so editing a comment only reaches people newly mentioned in it.
+
+/** Checks a comment alert request. Only the comment's author can trigger it. Returns [status, body]. */
+async function commentRequest(db, req, actorId, { commentId } = {}) {
+  if (!UUID.test(commentId ?? "")) return [400, { error: "Expected { type: 'comment', commentId }." }];
+  const [actor, comment] = await Promise.all([
+    must(db.from("members").select("*").eq("id", actorId).maybeSingle()),
+    must(db.from("comments").select("*").eq("id", commentId).maybeSingle()),
+  ]);
+  if (!actor || !comment || comment.workspace_id !== actor.workspace_id) return [404, { error: "Comment not found." }];
+  if (comment.author_id !== actor.id) return [403, { error: "Only the author can send alerts for a comment." }];
+  return [200, await sendCommentAlerts(db, req, { comment, actor })];
+}
+
+/** Who should hear about a comment, and why: mentioned first, then the person replied to, then the assignee. */
+async function commentRecipients(db, comment, task) {
+  const reasons = new Map();
+  for (const id of comment.mentions ?? []) reasons.set(id, "mention");
+  if (comment.parent_id) {
+    const parent = await must(db.from("comments").select("author_id").eq("id", comment.parent_id).maybeSingle());
+    if (parent?.author_id && !reasons.has(parent.author_id)) reasons.set(parent.author_id, "reply");
+  }
+  if (task?.assignee_id && !reasons.has(task.assignee_id)) reasons.set(task.assignee_id, "task");
+  reasons.delete(comment.author_id);
+  return reasons;
+}
+
+async function sendCommentAlerts(db, req, { comment, actor, onlyId = null, holdIfFocused = true }) {
+  const [task, project] = await Promise.all([
+    comment.task_id ? must(db.from("tasks").select("*").eq("id", comment.task_id).maybeSingle()) : null,
+    must(db.from("projects").select("*").eq("id", comment.project_id).single()),
+  ]);
+  const reasons = await commentRecipients(db, comment, task);
+  if (onlyId) for (const id of [...reasons.keys()]) if (id !== onlyId) reasons.delete(id);
+  if (!reasons.size) return { sent: [], reason: "Nobody else to tell." };
+
+  const people = await must(db.from("members").select("*").in("id", [...reasons.keys()]));
+  const sent = [];
+  let held = 0;
+  for (const recipient of people) {
+    if (recipient.workspace_id !== comment.workspace_id) continue;
+    const reason = reasons.get(recipient.id);
+    const dedupeKey = `comment:${comment.id}`;
+    if (holdIfFocused && (await inFocus(db, recipient.id))) {
+      const { error } = await db.from("held_alerts").insert({
+        workspace_id: comment.workspace_id, recipient_id: recipient.id, actor_id: actor.id, type: "comment",
+        task_id: null, payload: { comment_id: comment.id },
+      });
+      if (!error) { held++; continue; }
+      // Holding comments needs the 20261207 migration; without it, send now.
+    }
+    const message = commentMessage(reason, { comment, task, project, recipient, actor, base: appUrl(req) });
+    sent.push(...(await deliver(db, recipient, message, { kind: `comment_${reason}`, entityId: comment.id, dedupeKey, channels: ["email"] })));
+  }
+  return { sent, ...(held ? { held } : {}) };
+}
+
 /** True while the member has a running session that hasn't run out, or a paused one. */
 async function inFocus(db, memberId) {
   const { data, error } = await db.from("focus_sessions").select("status, ends_at")
@@ -171,6 +235,16 @@ async function releaseHeld(db, req, memberId) {
   const sent = [];
   for (const h of held) {
     try {
+      if (h.type === "comment") {
+        const [comment, actor] = await Promise.all([
+          must(db.from("comments").select("*").eq("id", h.payload?.comment_id).maybeSingle()),
+          h.actor_id ? must(db.from("members").select("*").eq("id", h.actor_id).maybeSingle()) : null,
+        ]);
+        if (!comment || !actor) continue; // comment deleted meanwhile
+        const result = await sendCommentAlerts(db, req, { comment, actor, onlyId: memberId, holdIfFocused: false });
+        sent.push(...(result.sent ?? []));
+        continue;
+      }
       if (String(h.type).startsWith("meeting_")) {
         const change = h.type.slice("meeting_".length);
         const actor = h.actor_id ? await must(db.from("members").select("*").eq("id", h.actor_id).maybeSingle()) : null;

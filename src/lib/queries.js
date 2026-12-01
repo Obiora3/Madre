@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase, unwrap } from "./supabase.js";
 import { useAuth } from "../auth/AuthProvider.jsx";
-import { alertsForTaskSave } from "./alerts.js";
+import { alertsForTaskSave, notifyComment } from "./alerts.js";
 
 export const keys = {
   members: ["members"],
@@ -283,19 +283,62 @@ export function useComments(projectId) {
   });
 }
 
+// Comments gained replies, mentions and attachments in the 20261207 migration. Before it is applied
+// those columns don't exist, so saves fall back to the plain comment.
+const isMissingColumn = (err) => /parent_id|mentions|attachments|column .* does not exist|schema cache/i.test(err?.message ?? "");
+
+/** Uploads comment attachments to <workspace>/<project>/comments/ (kept out of the Files tab list). */
+async function uploadCommentFiles(workspaceId, projectId, files) {
+  const uploaded = [];
+  try {
+    for (const file of files) {
+      if (file.size > MAX_FILE_MB * 1024 * 1024) throw new Error(`"${file.name}" is larger than ${MAX_FILE_MB} MB.`);
+      const safe = file.name.replace(/[^\w.\- ()]+/g, "_") || "file";
+      const path = `${workspaceId}/${projectId}/comments/${Date.now()}-${Math.random().toString(36).slice(2, 6)}-${safe}`;
+      await unwrap(storage().upload(path, file, { contentType: file.type || undefined }));
+      uploaded.push({ path, name: file.name, size: file.size, type: file.type || "" });
+    }
+  } catch (err) {
+    if (uploaded.length) await storage().remove(uploaded.map((f) => f.path));
+    throw err;
+  }
+  return uploaded;
+}
+
+/**
+ * Posts or edits a comment. New: { body, taskId, parentId, mentions, files }. Edit: { id, body, mentions }.
+ * Afterwards the server emails anyone newly mentioned, replied to, or assigned to the task.
+ */
 export function useSaveComment(projectId) {
   const queryClient = useQueryClient();
   const { me, workspace } = useAuth();
   const key = keys.comments(projectId);
   return useMutation({
-    mutationFn: ({ id, body, taskId = null }) =>
-      id
-        ? unwrap(supabase.from("comments").update({ body }).eq("id", id).select().single())
-        : unwrap(
-            supabase.from("comments")
-              .insert({ body, task_id: taskId, project_id: projectId, workspace_id: workspace.id, author_id: me.id })
-              .select().single(),
-          ),
+    mutationFn: async ({ id, body, taskId = null, parentId = null, mentions = [], files = [] }) => {
+      if (id) {
+        let row;
+        try {
+          row = await unwrap(supabase.from("comments").update({ body, mentions }).eq("id", id).select().single());
+        } catch (err) {
+          if (!isMissingColumn(err)) throw err;
+          row = await unwrap(supabase.from("comments").update({ body }).eq("id", id).select().single());
+        }
+        if (mentions.length) notifyComment(row.id);
+        return row;
+      }
+      const attachments = files.length ? await uploadCommentFiles(workspace.id, projectId, files) : [];
+      const base = { body, task_id: taskId, project_id: projectId, workspace_id: workspace.id, author_id: me.id };
+      let row;
+      try {
+        row = await unwrap(supabase.from("comments").insert({ ...base, parent_id: parentId, mentions, attachments }).select().single());
+      } catch (err) {
+        if (attachments.length) await storage().remove(attachments.map((f) => f.path));
+        if (!isMissingColumn(err) || attachments.length || parentId) throw err;
+        row = await unwrap(supabase.from("comments").insert(base).select().single());
+      }
+      notifyComment(row.id);
+      return row;
+    },
     onSuccess: (row, { id }) =>
       queryClient.setQueryData(key, (rows = []) => (id ? rows.map((c) => (c.id === id ? row : c)) : [...rows, row])),
     onSettled: () => {
@@ -310,11 +353,85 @@ export function useDeleteComment(projectId) {
   const queryClient = useQueryClient();
   const key = keys.comments(projectId);
   return useMutation({
-    mutationFn: (id) => unwrap(supabase.from("comments").delete().eq("id", id)),
-    onSuccess: (_data, id) => queryClient.setQueryData(key, (rows) => rows?.filter((c) => c.id !== id)),
+    mutationFn: async (id) => {
+      // Replies go with their comment (cascade), so their attachments go too.
+      const rows = queryClient.getQueryData(key) ?? [];
+      const doomed = rows.filter((c) => c.id === id || c.parent_id === id);
+      await unwrap(supabase.from("comments").delete().eq("id", id));
+      const paths = doomed.flatMap((c) => (c.attachments ?? []).map((f) => f.path));
+      if (paths.length) await storage().remove(paths); // best effort
+    },
+    onSuccess: (_data, id) => queryClient.setQueryData(key, (rows) => rows?.filter((c) => c.id !== id && c.parent_id !== id)),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: key });
       queryClient.invalidateQueries({ queryKey: ["tasks", "all"] }); // comment counts on board cards
+    },
+  });
+}
+
+export const COMMENT_REACTIONS = ["👍", "❤️", "🎉", "👀", "✅", "😂"];
+
+/**
+ * Reactions on a project's comments. null when the 20261207 migration isn't applied: the thread then
+ * hides reactions, replies and attachments. Lives under the comments key, so it refreshes with them.
+ */
+export function useCommentReactions(projectId) {
+  return useQuery({
+    queryKey: [...keys.comments(projectId), "reactions"],
+    enabled: Boolean(projectId),
+    refetchInterval: 30_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("comment_reactions").select("comment_id, member_id, emoji").eq("project_id", projectId);
+      if (error) {
+        if (/comment_reactions|does not exist|schema cache/i.test(error.message)) return null;
+        throw error;
+      }
+      return data;
+    },
+  });
+}
+
+export function useToggleReaction(projectId) {
+  const queryClient = useQueryClient();
+  const { me, workspace } = useAuth();
+  const key = [...keys.comments(projectId), "reactions"];
+  return useMutation({
+    // Quick clicks must reach the server in order, or an add can land before the remove before it.
+    scope: { id: `reactions-${projectId}` },
+    mutationKey: key,
+    mutationFn: ({ commentId, emoji, on }) =>
+      on
+        ? unwrap(supabase.from("comment_reactions").upsert(
+          { comment_id: commentId, emoji, member_id: me.id, project_id: projectId, workspace_id: workspace.id },
+          { onConflict: "comment_id,member_id,emoji", ignoreDuplicates: true },
+        ))
+        : unwrap(supabase.from("comment_reactions").delete().match({ comment_id: commentId, emoji, member_id: me.id })),
+    onMutate: async ({ commentId, emoji, on }) => {
+      // A refetch still in flight would bring back the state from before this click.
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData(key);
+      queryClient.setQueryData(key, (rows = []) =>
+        on ? [...rows, { comment_id: commentId, member_id: me.id, emoji }]
+          : rows.filter((r) => !(r.comment_id === commentId && r.emoji === emoji && r.member_id === me.id)));
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => queryClient.setQueryData(key, ctx?.previous),
+    onSettled: () => {
+      // Refetch once the last queued click is done, not after each one.
+      if (queryClient.isMutating({ mutationKey: key }) <= 1) queryClient.invalidateQueries({ queryKey: key });
+    },
+  });
+}
+
+/** Signed preview links for image attachments on comments. */
+export function useAttachmentPreviews(paths) {
+  return useQuery({
+    queryKey: ["attachment-previews", paths.join("|")],
+    enabled: paths.length > 0,
+    staleTime: 50 * 60_000,
+    queryFn: async () => {
+      const data = await unwrap(storage().createSignedUrls(paths, 3600));
+      return Object.fromEntries(data.filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
     },
   });
 }
@@ -328,7 +445,7 @@ export function useActivity(projectId) {
     refetchInterval: 60_000,
     queryFn: () =>
       unwrap(
-        supabase.from("activity").select("*").eq("project_id", projectId)
+        supabase.from("activity").select("*").eq("project_id", projectId).neq("kind", "comment_mention")
           .order("created_at", { ascending: false }).limit(200),
       ),
   });
