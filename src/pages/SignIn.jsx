@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { supabase } from "../lib/supabase.js";
-import { Button, Card, ErrorText, Field, Input, Logo } from "../components/ui.jsx";
+import { Button, Card, ErrorText, Field, Input, Logo, PasswordInput } from "../components/ui.jsx";
 import { INVITE_PROBLEMS } from "../lib/invite.js";
 
 const copy = {
@@ -78,8 +78,7 @@ export function SignIn({ invite }) {
         </Field>
         {mode !== "forgot" && (
           <Field label="Password" hint={mode === "signup" ? "At least 8 characters." : undefined}>
-            <Input
-              type="password"
+            <PasswordInput
               value={form.password}
               onChange={set("password")}
               autoComplete={mode === "signup" ? "new-password" : "current-password"}
@@ -149,7 +148,7 @@ export function ResetPassword({ onDone }) {
       <h1 className="mb-5 text-lg font-semibold">Choose a new password</h1>
       <form onSubmit={submit} className="space-y-4">
         <Field label="New password" hint="At least 8 characters.">
-          <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} autoComplete="new-password" required />
+          <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} autoComplete="new-password" required />
         </Field>
         <ErrorText error={error} />
         <Button type="submit" className="w-full" loading={busy}>Save password</Button>

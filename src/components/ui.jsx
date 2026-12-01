@@ -1,6 +1,9 @@
 // Shared UI kit, styled with the Pane design system (src/styles/pane.css).
 // Every screen builds from these so styling lives in one place.
 
+import { useState } from "react";
+import { EyeIcon, EyeOffIcon } from "./icons.jsx";
+
 export const cx = (...parts) => parts.filter(Boolean).join(" ");
 
 const buttonVariants = {
@@ -36,6 +39,26 @@ export function Field({ label, hint, error, children }) {
 
 export function Input({ className, ...props }) {
   return <input className={cx("p-input", className)} {...props} />;
+}
+
+/** Password field with an eye button to show or hide what's typed. */
+export function PasswordInput({ className, ...props }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <span className="relative block">
+      <input {...props} type={shown ? "text" : "password"} className={cx("p-input pr-11", className)} />
+      <button
+        type="button"
+        onClick={() => setShown((s) => !s)}
+        aria-label={shown ? "Hide password" : "Show password"}
+        aria-pressed={shown}
+        title={shown ? "Hide password" : "Show password"}
+        className="absolute inset-y-0 right-1 my-auto flex size-9 items-center justify-center rounded-lg text-muted transition hover:text-ink focus-visible:text-ink"
+      >
+        {shown ? <EyeOffIcon className="size-[18px]" /> : <EyeIcon className="size-[18px]" />}
+      </button>
+    </span>
+  );
 }
 
 export function Textarea({ className, ...props }) {

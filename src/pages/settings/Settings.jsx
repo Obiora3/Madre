@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useLocation } from "react-router";
 import { useAuth } from "../../auth/AuthProvider.jsx";
-import { Avatar, Button, ErrorText, Field, Input, PageHeader } from "../../components/ui.jsx";
+import { Avatar, Button, ErrorText, Field, Input, PageHeader, PasswordInput } from "../../components/ui.jsx";
 import { Modal } from "../../components/controls.jsx";
 import { toast } from "../../components/toast.jsx";
 import {
@@ -200,8 +200,8 @@ function PasswordDialog({ open, onClose }) {
   return (
     <Modal open={open} onClose={onClose} title="Change password">
       <form onSubmit={submit} className="space-y-3">
-        <Field label="New password"><Input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
-        <Field label="Confirm new password"><Input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
+        <Field label="New password"><PasswordInput autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+        <Field label="Confirm new password"><PasswordInput autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
         <ErrorText error={error} />
         <div className="modal-foot">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
