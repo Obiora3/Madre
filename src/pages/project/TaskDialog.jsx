@@ -6,10 +6,13 @@ import { TrashIcon } from "../../components/icons.jsx";
 import { toast } from "../../components/toast.jsx";
 import { toastTrashed } from "../../components/trashToast.js";
 import { useQueryClient } from "@tanstack/react-query";
-import { PRIORITIES, TASK_STATUSES } from "../../lib/constants.js";
+import { PRIORITIES, REPEATS, TASK_STATUSES, nextDueDate } from "../../lib/constants.js";
+import { Subtasks } from "../../components/Subtasks.jsx";
+import { useTaskExtras } from "../../lib/queries.js";
 import { formatDate } from "../../lib/format.js";
 
-const blank = { title: "", description: "", assignee_id: "", status: "todo", priority: "medium", due_date: "", project_id: "" };
+const blank = { title: "", description: "", assignee_id: "", status: "todo", priority: "medium", due_date: "", project_id: "", recurrence: "" };
+const todayIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 
 /**
  * Full task editor with the task's comments. `task` null + open = new task.
@@ -20,12 +23,29 @@ export function TaskDialog({ open, task, members, projects, defaults, onClose, o
   const [form, setForm] = useState(blank);
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
+  const [steps, setSteps] = useState([]);
+  const extras = useTaskExtras().data ?? { checklist: false, recurrence: false };
 
   useEffect(() => {
     if (!open) return;
     setConfirming(false);
     setForm(task ? Object.fromEntries(Object.keys(blank).map((k) => [k, task[k] ?? ""])) : { ...blank, ...defaults });
-  }, [open, task]); // eslint-disable-line react-hooks/exhaustive-deps
+    setSteps(Array.isArray(task?.checklist) ? task.checklist : []);
+  }, [open, task?.id]); // only on open or another task, so ticking a subtask keeps unsaved edits // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Subtasks on a saved task save at once; on a new task they're kept until "Add task".
+  function changeSteps(next) {
+    const prev = steps;
+    setSteps(next);
+    if (task) Promise.resolve(onSave({ id: task.id, checklist: next })).catch(() => setSteps(prev));
+  }
+
+  function setRepeat(e) {
+    const recurrence = e.target.value;
+    // A repeating task needs a date to repeat from.
+    setForm((f) => ({ ...f, recurrence, due_date: recurrence && !f.due_date ? todayIso() : f.due_date }));
+  }
+  const nextDue = form.recurrence && form.due_date ? nextDueDate(form.due_date, form.recurrence) : null;
 
   const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
 
@@ -37,12 +57,17 @@ export function TaskDialog({ open, task, members, projects, defaults, onClose, o
       description: form.description.trim() || null,
       assignee_id: form.assignee_id || null,
       due_date: form.due_date || null,
+      recurrence: form.recurrence || null,
     };
+    if (!extras.recurrence) delete fields.recurrence;
+    if (!task && extras.checklist && steps.length) fields.checklist = steps;
     // A task's project is chosen when it is created; moving it would strand its comments.
     if (projects && !task) { if (!fields.project_id) return; } else delete fields.project_id;
     try {
       await onSave(task ? { id: task.id, ...fields } : fields);
-      toast(task ? "Task updated" : "Task added");
+      const repeatsNow = task && fields.status === "done" && task.status !== "done" && (fields.recurrence ?? task.recurrence);
+      // Saving also shows "next one added" for a repeating task; this message replaces it, so say both.
+      toast(repeatsNow ? "Done. The next one is added to the list with its new due date." : task ? "Task updated" : "Task added");
       onClose();
     } catch {
       // shown as a toast
@@ -113,6 +138,21 @@ export function TaskDialog({ open, task, members, projects, defaults, onClose, o
               {PRIORITIES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             </Select>
           </Field>
+          {extras.recurrence && (
+            <>
+              <Field label="Repeat">
+                <Select value={form.recurrence} onChange={setRepeat}>
+                  <option value="">Doesn't repeat</option>
+                  {REPEATS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+                </Select>
+              </Field>
+              <p className="self-end pb-2.5 text-xs text-muted">
+                {nextDue
+                  ? `When it's marked done, the next one is added, due ${formatDate(nextDue, { year: true })}.`
+                  : "Repeating tasks come back with the next due date when they're done."}
+              </p>
+            </>
+          )}
           <div className="sm:col-span-2">
             <Field label="Notes">
               <Textarea value={form.description} onChange={set("description")} rows={4} placeholder="Details, links, acceptance criteria…" />
@@ -125,6 +165,7 @@ export function TaskDialog({ open, task, members, projects, defaults, onClose, o
             </p>
           )}
         </form>
+        {extras.checklist && <Subtasks items={steps} onChange={changeSteps} />}
         {task && commentHandlers && (
           <section className="mt-5 border-t border-line pt-4">
             <h3 className="mb-3 text-sm font-semibold">

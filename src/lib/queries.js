@@ -5,6 +5,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase, unwrap } from "./supabase.js";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { alertsForTaskSave, notifyComment } from "./alerts.js";
+import { toast } from "../components/toast.jsx";
+
+/** Completing a repeating task makes the database add the next one: say so. */
+function noteRecurring(before, row) {
+  if (row?.recurrence && row.status === "done" && before && before.status !== "done") {
+    toast("Done. The next one is added to the list with its new due date.");
+  }
+}
 
 export const keys = {
   members: ["members"],
@@ -81,7 +89,7 @@ export function useUpdateTask() {
       const before = queryClient.getQueryData(keys.myTasks)?.find((t) => t.id === id);
       return { before, rollback: optimisticPatch(queryClient, keys.myTasks, id, fields) };
     },
-    onSuccess: (row, _vars, ctx) => alertsForTaskSave(ctx?.before, row, me.id),
+    onSuccess: (row, _vars, ctx) => { alertsForTaskSave(ctx?.before, row, me.id); noteRecurring(ctx?.before, row); },
     onError: (_err, _vars, ctx) => ctx?.rollback?.(),
     onSettled: () => invalidateTaskViews(queryClient),
   });
@@ -255,6 +263,7 @@ export function useSaveTask(projectId) {
     onSuccess: (row, { id }, ctx) => {
       if (!id) queryClient.setQueryData(key, (rows) => [...(rows ?? []), row]);
       alertsForTaskSave(ctx?.before, row, me.id); // email/WhatsApp to the assignee or project owner
+      noteRecurring(ctx?.before, row);
     },
     onError: (_err, _vars, ctx) => ctx?.rollback?.(),
     onSettled: () => invalidateTaskViews(queryClient),
@@ -642,7 +651,7 @@ export function useSaveAnyTask() {
       filters.forEach((f) => queryClient.setQueriesData(f, (rows) => rows?.map((r) => (r.id === id ? { ...r, ...patch } : r))));
       return { before, rollback: () => snapshots.forEach(([k, rows]) => queryClient.setQueryData(k, rows)) };
     },
-    onSuccess: (row, _vars, ctx) => alertsForTaskSave(ctx?.before, row, me.id),
+    onSuccess: (row, _vars, ctx) => { alertsForTaskSave(ctx?.before, row, me.id); noteRecurring(ctx?.before, row); },
     onError: (_err, _vars, ctx) => ctx?.rollback?.(),
     onSettled: () => invalidateTaskViews(queryClient),
   });
@@ -965,4 +974,17 @@ async function projectFilePaths(workspaceId, projectId) {
     for (const f of data ?? []) if (f.id) out.push(`${folder}/${f.name}`);
   }
   return out;
+}
+
+/** Which optional task columns this database has: { checklist, recurrence } (false before the update). */
+export function useTaskExtras() {
+  return useQuery({
+    queryKey: ["task-extras"],
+    staleTime: Infinity,
+    queryFn: async () => {
+      const has = async (col) => !(await supabase.from("tasks").select(col).limit(1)).error;
+      const [checklist, recurrence] = await Promise.all([has("checklist"), has("recurrence")]);
+      return { checklist, recurrence };
+    },
+  });
 }

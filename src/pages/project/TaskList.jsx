@@ -4,6 +4,7 @@ import { Avatar } from "../../components/ui.jsx";
 import { CheckIcon, ChevronRightIcon, MessageIcon, PlusIcon } from "../../components/icons.jsx";
 import { PRIORITIES, TASK_STATUSES, byId } from "../../lib/constants.js";
 import { dueInfo, dueToneClass } from "../../lib/format.js";
+import { TaskBadges } from "../../components/Subtasks.jsx";
 
 const cols = "md:grid-cols-[28px_minmax(0,1fr)_44px_120px_100px_128px]";
 
@@ -89,6 +90,7 @@ function TaskRow({ task: t, members, assignee, comments, onUpdate, onOpen }) {
               <MessageIcon className="size-3.5" />{comments}
             </span>
           )}
+          <TaskBadges task={t} />
         </span>
         {/* phone: secondary line instead of columns */}
         <span className="mt-0.5 flex items-center gap-3 text-xs md:hidden">

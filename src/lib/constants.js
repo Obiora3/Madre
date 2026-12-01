@@ -42,3 +42,41 @@ export const BOARD_COLUMNS = [
   { id: "done", label: "Done", color: "#22c55e" },
 ];
 export const boardColumnOf = (status) => (status === "blocked" ? "in_progress" : status);
+
+/** How often a task repeats (tasks.recurrence). */
+export const REPEATS = [
+  { id: "daily", label: "Every day", short: "Daily" },
+  { id: "weekdays", label: "Every weekday (Mon–Fri)", short: "Weekdays" },
+  { id: "weekly", label: "Every week", short: "Weekly" },
+  { id: "biweekly", label: "Every 2 weeks", short: "2 weeks" },
+  { id: "monthly", label: "Every month", short: "Monthly" },
+  { id: "quarterly", label: "Every 3 months", short: "Quarterly" },
+];
+
+/** The next due date ("YYYY-MM-DD") after iso for a repeat rule; mirrors public.next_due_date. */
+export function nextDueDate(iso, rule) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  const addMonths = (n) => {
+    const target = new Date(Date.UTC(y, m - 1 + n, 1));
+    const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), Math.min(d, last)));
+  };
+  let next;
+  if (rule === "daily") next = new Date(date.getTime() + 86_400_000);
+  else if (rule === "weekdays") {
+    next = new Date(date.getTime() + 86_400_000);
+    while ([0, 6].includes(next.getUTCDay())) next = new Date(next.getTime() + 86_400_000);
+  } else if (rule === "weekly") next = new Date(date.getTime() + 7 * 86_400_000);
+  else if (rule === "biweekly") next = new Date(date.getTime() + 14 * 86_400_000);
+  else if (rule === "monthly") next = addMonths(1);
+  else if (rule === "quarterly") next = addMonths(3);
+  else return null;
+  return next.toISOString().slice(0, 10);
+}
+
+/** { done, total } for a task's subtasks (tasks.checklist: [{ id, text, done }]). */
+export function checklistProgress(task) {
+  const items = Array.isArray(task?.checklist) ? task.checklist : [];
+  return { done: items.filter((i) => i.done).length, total: items.length };
+}

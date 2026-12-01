@@ -21,6 +21,7 @@ import { FilesPanel } from "./FilesPanel.jsx";
 import { ProjectForm } from "../projects/ProjectForm.jsx";
 import { QuickAdd, TaskList } from "./TaskList.jsx";
 import { TaskDialog } from "./TaskDialog.jsx";
+import { TaskBadges } from "../../components/Subtasks.jsx";
 
 const TABS = ["tasks", "discussion", "files", "activity"];
 
@@ -310,6 +311,7 @@ function TaskCard({ task: t, assignee, comments, onOpen }) {
           <span className="size-2 rounded-full" style={{ background: priority.color }} />{priority.label}
         </span>
         <span className="ml-auto flex items-center gap-2">
+          <TaskBadges task={t} />
           {comments > 0 && (
             <span className="inline-flex items-center gap-0.5 text-muted" title={`${comments} comments`}>
               <MessageIcon className="size-3.5" />{comments}

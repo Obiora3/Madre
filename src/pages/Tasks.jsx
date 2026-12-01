@@ -10,6 +10,7 @@ import {
 } from "../components/icons.jsx";
 import { toast } from "../components/toast.jsx";
 import { TaskEditor } from "../components/TaskEditor.jsx";
+import { TaskBadges } from "../components/Subtasks.jsx";
 import { PriorityBadge, ProjectTag, Tag, dueLabel, dueTone } from "../components/pane.jsx";
 import { BOARD_COLUMNS, TASK_STATUSES, boardColumnOf, byId } from "../lib/constants.js";
 import { addDays, formatDate, toISODate, today } from "../lib/format.js";
@@ -306,6 +307,7 @@ function Card({ task: t, project, client, assignee, onOpen }) {
           t.due_date && <span className={`due ${tone}`}><CalendarIcon className="ic xs" />{dueLabel(t.due_date)}</span>
         )}
         {comments > 0 && <span className="due"><MessageIcon className="ic xs" />{comments}</span>}
+        <TaskBadges task={t} />
         {assignee && <Avatar name={assignee.name} src={assignee.avatar_url} size={24} />}
       </div>
     </article>
@@ -332,7 +334,12 @@ function TaskList({ tasks, projects, members, onOpen, onToggle }) {
                     {done && <CheckIcon className="ic xs" />}
                   </button>
                 </td>
-                <td style={{ fontWeight: 600, ...(done && { textDecoration: "line-through", color: "var(--muted)" }) }}>{t.title}</td>
+                <td>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ fontWeight: 600, ...(done && { textDecoration: "line-through", color: "var(--muted)" }) }}>{t.title}</span>
+                    <TaskBadges task={t} />
+                  </span>
+                </td>
                 <td><ProjectTag project={projects.get(t.project_id)} /></td>
                 <td><span className="status-pill"><i style={{ background: s.color }} />{s.label}</span></td>
                 <td>{(t.status === "blocked" || ["urgent", "high"].includes(t.priority)) ? <PriorityBadge priority={t.priority} status={t.status} /> : <span className="muted">{t.priority === "medium" ? "Medium" : t.priority === "low" ? "Low" : "—"}</span>}</td>
