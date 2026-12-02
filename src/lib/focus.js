@@ -8,7 +8,7 @@ import { toast } from "../components/toast.jsx";
 const LOCAL = "madre-focus";
 const LOCAL_LOG = "madre-focus-log"; // { "YYYY-MM-DD": seconds } in local mode
 
-const IDLE = { status: "idle", id: null, total: 0, endsAt: 0, remaining: 0 };
+const IDLE = { status: "idle", id: null, total: 0, endsAt: 0, remaining: 0, taskId: null, taskTitle: null };
 let state = { ...IDLE, todaySeconds: 0, loaded: false };
 let mode = "db"; // "db" | "local"
 let memberId = null;
@@ -57,6 +57,7 @@ function fromRow(row) {
   return {
     status: row.status, id: row.id, total: row.total_seconds,
     endsAt: row.ends_at ? Date.parse(row.ends_at) : 0, remaining: row.remaining_seconds ?? 0,
+    taskId: row.task_id ?? null, taskTitle: state.taskId === row.task_id ? state.taskTitle : null,
   };
 }
 
@@ -90,16 +91,21 @@ async function write(patch) {
   if (error) toast(`Couldn't save focus: ${error.message}`, "error");
 }
 
-export async function startFocus(minutes) {
+/** Starts a session. With a task ({ id, title }), its time is logged on that task when it ends. */
+export async function startFocus(minutes, task = null) {
   if (state.status !== "idle") return;
   const total = Math.round(minutes * 60);
   const endsAt = Date.now() + total * 1000;
-  set({ status: "running", id: null, total, endsAt, remaining: total });
-  toast("Focus started — notifications are held", "focus");
+  set({ status: "running", id: null, total, endsAt, remaining: total, taskId: task?.id ?? null, taskTitle: task?.title ?? null });
+  toast(task ? `Focus started on “${task.title}” — notifications are held` : "Focus started — notifications are held", "focus");
   if (mode === "local") return;
-  const { data, error } = await supabase.from("focus_sessions")
-    .insert({ member_id: memberId, total_seconds: total, ends_at: new Date(endsAt).toISOString(), status: "running" })
-    .select().single();
+  const row = { member_id: memberId, total_seconds: total, ends_at: new Date(endsAt).toISOString(), status: "running" };
+  let { data, error } = await supabase.from("focus_sessions").insert(task ? { ...row, task_id: task.id } : row).select().single();
+  // Before the time-tracking update there's no task link: focus anyway, without logging.
+  if (error && task && /task_id/.test(error.message)) {
+    ({ data, error } = await supabase.from("focus_sessions").insert(row).select().single());
+    set({ taskId: null, taskTitle: null });
+  }
   if (error) {
     if (isMissingTable(error)) { mode = "local"; saveLocal(); return; }
     // Another device already has a session running: adopt that one.
@@ -140,6 +146,7 @@ export async function endFocus(completed = false, { quiet = false, breakMinutes 
   if (state.status === "idle") return;
   const focused = Math.max(0, Math.round(completed ? state.total : state.total - remainingSeconds()));
   const id = state.id;
+  const onTask = state.taskId && focused >= 60 ? state.taskTitle ?? "the task" : null;
   set({ ...IDLE, todaySeconds: state.todaySeconds + focused });
   if (mode === "local") logLocal(focused);
   else if (id) {
@@ -150,7 +157,9 @@ export async function endFocus(completed = false, { quiet = false, breakMinutes 
   }
   if (!quiet) {
     const mins = Math.round(focused / 60);
-    toast(completed ? `Session complete — take ${breakMinutes ?? breakGetter()} min` : `Focus ended · ${mins} min logged`);
+    const logged = onTask ? ` · ${mins} min logged on “${onTask}”` : "";
+    toast(completed ? `Session complete${logged} — take ${breakMinutes ?? breakGetter()} min` : `Focus ended · ${mins} min${onTask ? ` logged on “${onTask}”` : " logged"}`);
+    if (onTask) timeListeners.forEach((fn) => fn());
   }
   releaseHeldAlerts();
 }
@@ -174,6 +183,10 @@ async function releaseHeldAlerts() {
 setInterval(() => {
   if (state.status === "running" && remainingSeconds() <= 0) endFocus(true);
 }, 1000);
+
+// Screens showing logged time refresh when a focus session on a task ends.
+const timeListeners = new Set();
+export const onFocusTimeLogged = (fn) => { timeListeners.add(fn); return () => timeListeners.delete(fn); };
 
 // The break length lives in the appearance settings; the shell wires it in.
 let breakGetter = () => 5;

@@ -14,8 +14,9 @@ import { PRIORITIES, PROJECT_STATUSES, TASK_STATUSES, byId } from "../../lib/con
 import { dueInfo, dueToneClass, formatMoney } from "../../lib/format.js";
 import {
   useClients, useComments, useDeleteProject, useDeleteTask, useFiles, useLookup, useMembers, useProject,
-  useSaveProject, useSaveTask, useTaskTemplates, useTasks,
+  useProjectTime, useSaveProject, useSaveTask, useTaskTemplates, useTasks,
 } from "../../lib/queries.js";
+import { formatMinutes } from "../../lib/constants.js";
 import { ActivityPanel } from "./ActivityPanel.jsx";
 import { FilesPanel } from "./FilesPanel.jsx";
 import { ProjectForm } from "../projects/ProjectForm.jsx";
@@ -61,6 +62,9 @@ export function ProjectDetail() {
 
   const project = projectQuery.data;
   const allTasks = tasksQuery.data ?? [];
+  const timeByTask = useProjectTime(projectId).data;
+  const loggedMinutes = [...(timeByTask?.values() ?? [])].reduce((a, b) => a + b, 0);
+  const estimatedMinutes = allTasks.reduce((sum, t) => sum + (t.estimate_minutes ?? 0), 0);
   const tasks = useMemo(
     () => (mineOnly ? allTasks.filter((t) => t.assignee_id === me.id) : allTasks),
     [allTasks, mineOnly, me.id],
@@ -166,11 +170,17 @@ export function ProjectDetail() {
         <Meta label={`Progress · ${doneCount}/${allTasks.length}`}>
           <div className="pt-2"><ProgressBar done={doneCount} total={allTasks.length} /></div>
         </Meta>
-        {(project.description || project.budget != null) && (
+        {(project.description || project.budget != null || loggedMinutes > 0 || estimatedMinutes > 0) && (
           <div className="col-span-full flex flex-wrap gap-x-8 gap-y-2 border-t border-line pt-3">
             {project.description && <p className="max-w-3xl flex-1 whitespace-pre-line text-muted">{project.description}</p>}
             {project.budget != null && (
               <p className="text-muted">Budget <span className="font-medium text-ink">{formatMoney(project.budget)}</span></p>
+            )}
+            {(loggedMinutes > 0 || estimatedMinutes > 0) && (
+              <p className="text-muted" title="Time logged on this project's tasks, against the total of their estimates">
+                Time <span className={`font-medium ${estimatedMinutes && loggedMinutes > estimatedMinutes ? "text-danger" : "text-ink"}`}>{formatMinutes(loggedMinutes)}</span>
+                {estimatedMinutes > 0 && <> of {formatMinutes(estimatedMinutes)} estimated</>}
+              </p>
             )}
           </div>
         )}

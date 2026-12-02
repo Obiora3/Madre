@@ -1,5 +1,6 @@
 // Insights, built to the Pane sample, from real data: tasks (completed_at, due_date, created_at),
 // focus sessions and members' capacity. Ranges 7D / 30D / 90D, chart or table, CSV export.
+import { formatMinutes } from "../lib/constants.js";
 import { useMemo, useState } from "react";
 import { Avatar, Button, ErrorText, PageHeader, Spinner } from "../components/ui.jsx";
 import { ChartIcon, DownloadIcon, ListIcon } from "../components/icons.jsx";
@@ -8,7 +9,7 @@ import { toast } from "../components/toast.jsx";
 import { projectColor } from "../lib/constants.js";
 import { toISODate } from "../lib/format.js";
 import {
-  DEFAULT_CAPACITY, useAllTasks, useCapacities, useLookup, useMembers, useProjects, useTeamFocus, workloadHours,
+  DEFAULT_CAPACITY, useAllTasks, useCapacities, useLookup, useMembers, useProjects, useTeamFocus, useTimeSince, workloadHours,
 } from "../lib/queries.js";
 
 const DAY = 86_400_000;
@@ -52,6 +53,17 @@ export function Insights() {
   const capacities = useCapacities();
   const since = useMemo(() => new Date(startOfDay(Date.now()).getTime() - 2 * range * DAY).toISOString(), [range]);
   const focusQuery = useTeamFocus(since);
+  const rangeStartDay = useMemo(() => toISODate(new Date(startOfDay(Date.now()).getTime() - (range - 1) * DAY)), [range]);
+  const timeQuery = useTimeSince(rangeStartDay);
+  const time = useMemo(() => {
+    const rows = timeQuery.data ?? [];
+    const sum = (key) => {
+      const m = new Map();
+      for (const r of rows) m.set(r[key], (m.get(r[key]) ?? 0) + r.minutes);
+      return [...m].map(([id, minutes]) => ({ id, minutes })).sort((a, b) => b.minutes - a.minutes);
+    };
+    return { total: rows.reduce((a, r) => a + r.minutes, 0), people: sum("member_id"), projects: sum("project_id").slice(0, 6) };
+  }, [timeQuery.data]);
 
   const data = useMemo(() => {
     const tasks = tasksQuery.data ?? [];
@@ -198,7 +210,7 @@ export function Insights() {
         </section>
 
         <section className="card glass span-2">
-          <div className="card-h"><div><h3>Workload</h3><div className="sub">Open task hours against weekly capacity (estimate: urgent 6h, high 5h, other 3h)</div></div></div>
+          <div className="card-h"><div><h3>Workload</h3><div className="sub">Open task hours against weekly capacity. Uses each task's estimate; tasks without one count urgent 6h, high 5h, other 3h</div></div></div>
           {(membersQuery.data ?? []).map((m) => {
             const cap = capacities.data?.[m.id] ?? DEFAULT_CAPACITY;
             const h = workloadHours(data.tasks, m.id);
@@ -211,6 +223,37 @@ export function Insights() {
               </div>
             );
           })}
+        </section>
+
+        <section className="card glass span-2">
+          <div className="card-h"><div><h3>Time logged</h3><div className="sub">Hours logged on tasks in the last {range} days, by hand or from focus sessions</div></div></div>
+          <div><span className="big-num">{formatMinutes(time.total)}</span> <span className="muted">logged · about {formatMinutes(time.total / weeks)} a week</span></div>
+          {time.total ? (
+            <div className="mt-3 grid gap-6 md:grid-cols-2">
+              <div>
+                <div className="mb-1 text-xs font-semibold text-muted">By person</div>
+                {time.people.map(({ id, minutes }) => {
+                  const m = members.get(id);
+                  return (
+                    <div key={id} className="wl">
+                      <div className="who min-w-0"><Avatar name={m?.name ?? "?"} src={m?.avatar_url} size={24} /><span className="truncate">{m?.name.split(" ")[0] ?? "Former member"}</span></div>
+                      <div className="bar"><b style={{ width: `${(minutes / time.people[0].minutes) * 100}%`, background: "var(--accent)" }} /></div>
+                      <div className="h">{formatMinutes(minutes)}</div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div>
+                <div className="mb-1 text-xs font-semibold text-muted">By project</div>
+                {time.projects.map(({ id, minutes }) => (
+                  <div key={id} className="legend-row">
+                    <i style={{ background: projectColor(id) }} />{projects.get(id)?.title ?? "Deleted project"}
+                    <span className="n">{formatMinutes(minutes)}</span><span className="p">{Math.round((minutes / time.total) * 100)}%</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : <div className="empty">No time logged in this range. Log time from a task, or use Focus on this task.</div>}
         </section>
       </div>
     </>

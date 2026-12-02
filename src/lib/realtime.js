@@ -5,13 +5,16 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "./supabase.js";
-import { loadFocus } from "./focus.js";
+import { loadFocus, onFocusTimeLogged } from "./focus.js";
 
 const TASK_VIEWS = [["tasks"], ["my-tasks"], ["my-day"], ["completed"], ["projects"]];
 
 export function useRealtime(workspaceId, memberId) {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState("connecting");
+
+  // A focus session on a task logged time (by a database trigger): show it now, even offline from Realtime.
+  useEffect(() => onFocusTimeLogged(() => queryClient.invalidateQueries({ queryKey: ["time"] })), [queryClient]);
 
   useEffect(() => {
     if (!workspaceId || !memberId) return undefined;
@@ -37,6 +40,7 @@ export function useRealtime(workspaceId, memberId) {
     channel = on(channel, "projects", [["projects"]]);
     channel = on(channel, "activity", [["activity"]], inWorkspace, "INSERT");
     channel = on(channel, "focus_sessions", [["team-focus"]]);
+    channel = on(channel, "time_entries", [["time"]]);
     // My own session changed (e.g. started or ended on another device): reload the timer.
     channel = channel.on(
       "postgres_changes",

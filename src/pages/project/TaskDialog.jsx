@@ -6,12 +6,13 @@ import { TrashIcon } from "../../components/icons.jsx";
 import { toast } from "../../components/toast.jsx";
 import { toastTrashed } from "../../components/trashToast.js";
 import { useQueryClient } from "@tanstack/react-query";
-import { PRIORITIES, REPEATS, TASK_STATUSES, nextDueDate } from "../../lib/constants.js";
+import { PRIORITIES, REPEATS, TASK_STATUSES, formatMinutes, nextDueDate, parseDuration } from "../../lib/constants.js";
+import { TimeLog } from "../../components/TimeLog.jsx";
 import { Subtasks } from "../../components/Subtasks.jsx";
 import { useTaskExtras } from "../../lib/queries.js";
 import { formatDate } from "../../lib/format.js";
 
-const blank = { title: "", description: "", assignee_id: "", status: "todo", priority: "medium", due_date: "", project_id: "", recurrence: "" };
+const blank = { title: "", description: "", assignee_id: "", status: "todo", priority: "medium", due_date: "", project_id: "", recurrence: "", estimate: "" };
 const todayIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 
 /**
@@ -24,12 +25,14 @@ export function TaskDialog({ open, task, members, projects, defaults, onClose, o
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [steps, setSteps] = useState([]);
-  const extras = useTaskExtras().data ?? { checklist: false, recurrence: false };
+  const extras = useTaskExtras().data ?? { checklist: false, recurrence: false, estimate: false };
 
   useEffect(() => {
     if (!open) return;
     setConfirming(false);
-    setForm(task ? Object.fromEntries(Object.keys(blank).map((k) => [k, task[k] ?? ""])) : { ...blank, ...defaults });
+    setForm(task
+      ? { ...Object.fromEntries(Object.keys(blank).map((k) => [k, task[k] ?? ""])), estimate: task.estimate_minutes ? formatMinutes(task.estimate_minutes) : "" }
+      : { ...blank, ...defaults });
     setSteps(Array.isArray(task?.checklist) ? task.checklist : []);
   }, [open, task?.id]); // only on open or another task, so ticking a subtask keeps unsaved edits // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -46,13 +49,17 @@ export function TaskDialog({ open, task, members, projects, defaults, onClose, o
     setForm((f) => ({ ...f, recurrence, due_date: recurrence && !f.due_date ? todayIso() : f.due_date }));
   }
   const nextDue = form.recurrence && form.due_date ? nextDueDate(form.due_date, form.recurrence) : null;
+  const estimateMinutes = parseDuration(form.estimate);
+  const estimateBad = form.estimate.trim() !== "" && !estimateMinutes;
 
   const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
 
   async function submit(e) {
     e.preventDefault();
+    if (estimateBad) return;
+    const { estimate: _estimate, ...rest } = form;
     const fields = {
-      ...form,
+      ...rest,
       title: form.title.trim(),
       description: form.description.trim() || null,
       assignee_id: form.assignee_id || null,
@@ -60,6 +67,7 @@ export function TaskDialog({ open, task, members, projects, defaults, onClose, o
       recurrence: form.recurrence || null,
     };
     if (!extras.recurrence) delete fields.recurrence;
+    if (extras.estimate) fields.estimate_minutes = estimateMinutes ?? null;
     if (!task && extras.checklist && steps.length) fields.checklist = steps;
     // A task's project is chosen when it is created; moving it would strand its comments.
     if (projects && !task) { if (!fields.project_id) return; } else delete fields.project_id;
@@ -146,13 +154,21 @@ export function TaskDialog({ open, task, members, projects, defaults, onClose, o
                   {REPEATS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
                 </Select>
               </Field>
-              <p className="self-end pb-2.5 text-xs text-muted">
-                {nextDue
-                  ? `When it's marked done, the next one is added, due ${formatDate(nextDue, { year: true })}.`
-                  : "Repeating tasks come back with the next due date when they're done."}
-              </p>
+              {!extras.estimate && <RepeatHint nextDue={nextDue} />}
             </>
           )}
+          {extras.estimate && (
+            <Field label="Estimate" error={estimateBad ? "Try 45m, 2h or 1h 30m" : undefined}>
+              <Input
+                value={form.estimate}
+                onChange={set("estimate")}
+                onBlur={() => estimateMinutes && setForm((f) => ({ ...f, estimate: formatMinutes(estimateMinutes) }))}
+                placeholder="e.g. 2h 30m"
+                aria-invalid={estimateBad}
+              />
+            </Field>
+          )}
+          {extras.recurrence && extras.estimate && <div className="sm:col-span-2 -mt-2"><RepeatHint nextDue={nextDue} /></div>}
           <div className="sm:col-span-2">
             <Field label="Notes">
               <Textarea value={form.description} onChange={set("description")} rows={4} placeholder="Details, links, acceptance criteria…" />
@@ -166,6 +182,7 @@ export function TaskDialog({ open, task, members, projects, defaults, onClose, o
           )}
         </form>
         {extras.checklist && <Subtasks items={steps} onChange={changeSteps} />}
+        {task && extras.estimate && <TimeLog task={task} members={members} estimate={estimateMinutes ?? task.estimate_minutes} />}
         {task && commentHandlers && (
           <section className="mt-5 border-t border-line pt-4">
             <h3 className="mb-3 text-sm font-semibold">
@@ -186,5 +203,15 @@ export function TaskDialog({ open, task, members, projects, defaults, onClose, o
         “{task?.title}” will move to the Trash. You can restore it for 30 days.
       </ConfirmDialog>
     </>
+  );
+}
+
+function RepeatHint({ nextDue }) {
+  return (
+    <p className="self-end pb-2.5 text-xs text-muted">
+      {nextDue
+        ? `When it's marked done, the next one is added, due ${formatDate(nextDue, { year: true })}.`
+        : "Repeating tasks come back with the next due date when they're done."}
+    </p>
   );
 }

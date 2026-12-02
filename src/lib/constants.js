@@ -80,3 +80,27 @@ export function checklistProgress(task) {
   const items = Array.isArray(task?.checklist) ? task.checklist : [];
   return { done: items.filter((i) => i.done).length, total: items.length };
 }
+
+/**
+ * Minutes from what someone typed: "90", "1h", "1.5h", "1h 30m", "1:30", "45m", "2 hrs".
+ * Plain numbers up to 12 are hours ("2" = 2h); bigger ones are minutes ("90" = 1h 30m). null if unclear.
+ */
+export function parseDuration(input) {
+  const s = String(input ?? "").trim().toLowerCase().replace(/,/g, ".");
+  if (!s) return null;
+  let m = s.match(/^(\d+):(\d{1,2})$/);
+  if (m) return Number(m[1]) * 60 + Number(m[2]) || null;
+  m = s.match(/^(\d+(?:\.\d+)?)$/);
+  if (m) { const n = Number(m[1]); return Math.round(n <= 12 ? n * 60 : n) || null; }
+  m = s.match(/^(?:(\d+(?:\.\d+)?)\s*h(?:ours?|rs?|r)?)?\s*(?:(\d+)\s*m(?:in(?:ute)?s?)?)?$/);
+  if (m && (m[1] || m[2])) return Math.round(Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0)) || null;
+  return null;
+}
+
+/** "1h 30m", "45m", "3h". */
+export function formatMinutes(total) {
+  const n = Math.max(0, Math.round(total ?? 0));
+  const h = Math.floor(n / 60);
+  const m = n % 60;
+  return h && m ? `${h}h ${m}m` : h ? `${h}h` : `${m}m`;
+}

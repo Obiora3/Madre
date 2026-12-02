@@ -1,8 +1,8 @@
 // Subtasks (tasks.checklist: [{ id, text, done }], shared with v2) and the small badges task cards show.
 import { useRef, useState } from "react";
 import { Button } from "./ui.jsx";
-import { CheckCircleIcon, ChecklistIcon, CircleIcon, CloseIcon, RepeatIcon } from "./icons.jsx";
-import { REPEATS, byId, checklistProgress } from "../lib/constants.js";
+import { CheckCircleIcon, ChecklistIcon, CircleIcon, CloseIcon, RepeatIcon, TimerIcon } from "./icons.jsx";
+import { REPEATS, byId, checklistProgress, formatMinutes } from "../lib/constants.js";
 
 /** Steps inside a task. `onChange(next)` saves (or, for a task not created yet, just keeps them). */
 export function Subtasks({ items, onChange }) {
@@ -77,7 +77,8 @@ export function Subtasks({ items, onChange }) {
 export function TaskBadges({ task }) {
   const { done, total } = checklistProgress(task);
   const repeat = task?.recurrence ? byId(REPEATS, task.recurrence) : null;
-  if (!total && !repeat) return null;
+  const estimate = task?.estimate_minutes;
+  if (!total && !repeat && !estimate) return null;
   return (
     <>
       {total > 0 && (
@@ -86,6 +87,11 @@ export function TaskBadges({ task }) {
           title={`${done} of ${total} subtasks done`}
         >
           <ChecklistIcon className="size-3.5" />{done}/{total}
+        </span>
+      )}
+      {estimate > 0 && (
+        <span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted" title={`Estimate: ${formatMinutes(estimate)}`}>
+          <TimerIcon className="size-3.5" />{formatMinutes(estimate)}
         </span>
       )}
       {repeat && (

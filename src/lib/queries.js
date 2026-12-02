@@ -704,10 +704,13 @@ export function useTeamFocus(sinceISO) {
   });
 }
 
-/** Open-task hours for a member: the sample's estimate (urgent 6h, high 5h, otherwise 3h). */
+/** Hours a task should take: its estimate, or a guess by priority (urgent 6h, high 5h, otherwise 3h). */
+export const taskHours = (t) => (t.estimate_minutes ? t.estimate_minutes / 60 : ({ urgent: 6, high: 5 }[t.priority] ?? 3));
+
+/** Open-task hours for a member, rounded to the half hour. */
 export const workloadHours = (tasks, memberId) =>
-  tasks.filter((t) => t.assignee_id === memberId && t.status !== "done")
-    .reduce((sum, t) => sum + ({ urgent: 6, high: 5 }[t.priority] ?? 3), 0);
+  Math.round(tasks.filter((t) => t.assignee_id === memberId && t.status !== "done")
+    .reduce((sum, t) => sum + taskHours(t), 0) * 2) / 2;
 
 // ── task templates ───────────────────────────────────────────────────────────
 
@@ -976,15 +979,78 @@ async function projectFilePaths(workspaceId, projectId) {
   return out;
 }
 
-/** Which optional task columns this database has: { checklist, recurrence } (false before the update). */
+/** Which optional task columns this database has: { checklist, recurrence, estimate } (false before each update). */
 export function useTaskExtras() {
   return useQuery({
     queryKey: ["task-extras"],
     staleTime: Infinity,
     queryFn: async () => {
       const has = async (col) => !(await supabase.from("tasks").select(col).limit(1)).error;
-      const [checklist, recurrence] = await Promise.all([has("checklist"), has("recurrence")]);
-      return { checklist, recurrence };
+      const [checklist, recurrence, estimate] = await Promise.all([has("checklist"), has("recurrence"), has("estimate_minutes")]);
+      return { checklist, recurrence, estimate };
     },
+  });
+}
+
+// ── time tracking ────────────────────────────────────────────────────────────
+
+const isMissingTime = (err) => /time_entries|does not exist|schema cache/i.test(err?.message ?? "");
+
+/** Time logged on one task, newest first. null before the time-tracking update. */
+export function useTimeEntries(taskId) {
+  return useQuery({
+    queryKey: ["time", "task", taskId],
+    enabled: Boolean(taskId),
+    queryFn: async () => {
+      const { data, error } = await supabase.from("time_entries").select("*").eq("task_id", taskId)
+        .order("spent_on", { ascending: false }).order("created_at", { ascending: false });
+      if (error) { if (isMissingTime(error)) return null; throw error; }
+      return data;
+    },
+  });
+}
+
+/** Minutes logged per task in a project: Map(taskId → minutes). Empty before the update. */
+export function useProjectTime(projectId) {
+  return useQuery({
+    queryKey: ["time", "project", projectId],
+    enabled: Boolean(projectId),
+    queryFn: async () => {
+      const { data, error } = await supabase.from("time_entries").select("task_id, minutes").eq("project_id", projectId);
+      if (error) { if (isMissingTime(error)) return new Map(); throw error; }
+      const byTask = new Map();
+      for (const e of data) byTask.set(e.task_id, (byTask.get(e.task_id) ?? 0) + e.minutes);
+      return byTask;
+    },
+  });
+}
+
+/** Every entry since a day ("YYYY-MM-DD"), for Insights. [] before the update. */
+export function useTimeSince(sinceDay) {
+  return useQuery({
+    queryKey: ["time", "since", sinceDay],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("time_entries").select("member_id, project_id, task_id, minutes, spent_on").gte("spent_on", sinceDay);
+      if (error) { if (isMissingTime(error)) return []; throw error; }
+      return data;
+    },
+  });
+}
+
+export function useLogTime() {
+  const queryClient = useQueryClient();
+  const { me } = useAuth();
+  return useMutation({
+    mutationFn: ({ taskId, minutes, spentOn, note }) =>
+      unwrap(supabase.from("time_entries").insert({ task_id: taskId, member_id: me.id, minutes, spent_on: spentOn, note: note || null }).select().single()),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["time"] }),
+  });
+}
+
+export function useDeleteTimeEntry() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => unwrap(supabase.from("time_entries").delete().eq("id", id)),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["time"] }),
   });
 }

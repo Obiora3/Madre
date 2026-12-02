@@ -7,7 +7,7 @@ import { effectiveTheme, getAppearance, setAppearance, syncFromMember, useAppear
 import { endFocus, getFocusStatus, loadFocus, setBreakGetter, startFocus, togglePause, useFocus } from "../lib/focus.js";
 import { timeAgo } from "../lib/format.js";
 import { useRealtime } from "../lib/realtime.js";
-import { useAllTasks, useClients, useLookup, useMembers, useProjects, useWorkspaceActivity } from "../lib/queries.js";
+import { useAllTasks, useClients, useLookup, useMembers, useProjects, useTaskExtras, useWorkspaceActivity } from "../lib/queries.js";
 import { Avatar, Logo } from "../components/ui.jsx";
 import {
   BellIcon, BriefcaseIcon, CalendarIcon, ChartIcon, FolderIcon, HomeIcon, MoonIcon, PlusIcon, SearchIcon,
@@ -253,6 +253,7 @@ function Palette({ onClose }) {
 export function AppLayout() {
   const { me, workspace } = useAuth();
   useRealtime(workspace?.id, me?.id);
+  useTaskExtras(); // checked once at load, so task dialogs open with all their fields
   const location = useLocation();
   const navigate = useNavigate();
   const [palette, setPalette] = useState(false);
