@@ -10,7 +10,7 @@ import { useOperationalAutomations } from "./hooks/useOperationalAutomations.js"
 import { useWhiteLabelSettings } from "./hooks/useWhiteLabelSettings.js";
 import { DARK, LIGHT, ThemeContext } from "./theme.js";
 import { ToastContainer, ToastContext } from "./toast.jsx";
-import { Avatar, NotificationBell, ThemeToggle } from "./components/common.jsx";
+import { Avatar, NotificationBell, SwitchToV3, ThemeToggle } from "./components/common.jsx";
 import { GlobalSearch, PageRouter } from "./pages/index.jsx";
 import "./app.css";
 
@@ -293,6 +293,7 @@ export default function Madre() {
                 </div>
                 {!isMobile && <div style={{ flex:1, display:"flex", justifyContent:"center" }}><GlobalSearch /></div>}
                 <div style={{ display:"flex", alignItems:"center", gap:isMobile ? 8 : 12, justifyContent:"flex-end", flexShrink:0 }}>
+                  <SwitchToV3 compact={isMobile} />
                   {!isMobile && <ThemeToggle />}
                   <NotificationBell />
                   <button onClick={() => nav("profile")} title="Edit profile" style={{ background:"none", border:"none", cursor:"pointer", padding:0, borderRadius:"50%" }}>

@@ -758,3 +758,30 @@ export function TaskStatusButton({ task, onStatusChange, statuses, project, pipe
     </div>
   );
 }
+
+// "Switch to V3": shown in the top bar once VITE_V3_URL is set (e.g. https://v3.madre.com.ng).
+const V3_URL = (import.meta.env.VITE_V3_URL || "").trim();
+
+export function SwitchToV3({ compact = false }) {
+  const { theme } = useTheme();
+  if (!V3_URL) return null;
+  const dark = theme.mode === "dark";
+  return (
+    <a
+      href={V3_URL}
+      title="Open the new Madre (V3). Sign in with the same email."
+      style={{
+        display: "inline-flex", alignItems: "center", gap: 6,
+        background: dark ? "#2563EB" : "#3B82F6", color: "#fff",
+        border: "1px solid transparent", borderRadius: 99,
+        padding: compact ? "6px 11px" : "6px 14px",
+        fontSize: 12, fontWeight: 700, letterSpacing: "0.02em",
+        textDecoration: "none", whiteSpace: "nowrap", flexShrink: 0,
+        boxShadow: "0 2px 8px rgba(59,130,246,0.35)",
+      }}
+    >
+      {compact ? "V3" : "Switch to V3"}
+      <span aria-hidden="true" style={{ fontSize: 13, lineHeight: 1 }}>→</span>
+    </a>
+  );
+}
